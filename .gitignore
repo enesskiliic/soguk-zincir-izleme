@@ -1,0 +1,22 @@
+# MPLAB X
+firmware/**/build/
+firmware/**/dist/
+firmware/**/debug/
+firmware/**/nbproject/private/
+*.o
+*.d
+*p1
+*.pre
+*.sdb
+*.lst
+*.map
+*.elf
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editör
+.vscode/

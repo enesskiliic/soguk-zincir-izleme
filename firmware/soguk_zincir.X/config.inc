@@ -26,15 +26,31 @@ TICKS_PER_SEC   EQU 100
 ; Actual baud = 4e6 / (16 * 26) = 9615 (+0.16 % error)
 UART_SPBRG      EQU 25
 
-; RX ring buffer size (must be a power of 2)
+; Ring buffer sizes (must be powers of 2). One slot is always kept empty,
+; so a buffer holds SIZE-1 bytes.
 RX_BUF_SIZE     EQU 16
 RX_BUF_MASK     EQU RX_BUF_SIZE - 1
+TX_BUF_SIZE     EQU 32          ; > longest packet, so one packet never blocks
+TX_BUF_MASK     EQU TX_BUF_SIZE - 1
+
+; ---- Packet protocol (see docs/packet_protocol.md) ------------------------
+PK_MAX_LEN      EQU 8           ; max chars between '$' and '#' (PC -> PIC)
+TELEM_LEN       EQU 22          ; "$T:aaa,D:d,A:a,F:fff#\n"
+RECORD_LEN      EQU 17          ; "$R:HH:MM:SS,aaa#\n"
+FAN_MAX_PCT     EQU 100
+FAN_DEFAULT_PCT EQU 50          ; fan duty after reset until PC sends $F
 
 ; ---- flags (bits of the 'sys_flags' byte in common RAM) --------------------
 F_TICK          EQU 0           ; set every 10 ms by the Timer1 ISR
 F_SEC           EQU 1           ; set every 1 s by the Timer1 ISR
 F_RX_OVF        EQU 2           ; RX ring buffer overflowed (byte dropped)
 F_RX_ERR        EQU 3           ; UART framing/overrun error happened
+
+; ---- command flags (bits of 'cmd_flags', set by protocol.asm) --------------
+; The module that owns the action clears the flag after handling it.
+CMD_FAN         EQU 0           ; $Fnnn# : new value in fan_pct   -> PWM module
+CMD_MUTE        EQU 1           ; $M#    : mute the alarm         -> alarm logic
+CMD_EEDUMP      EQU 2           ; $E#    : send EEPROM history    -> Bil-3 log
 
 ; ---- Pins (TENTATIVE - confirm with the EE team) ---------------------------
 ; RD0 : heartbeat output, toggles every 10 ms tick (scope / simulator check)

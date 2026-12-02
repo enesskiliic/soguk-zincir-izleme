@@ -19,6 +19,7 @@
                    displayName="Source Files"
                    projectFiles="true">
       <itemPath>main.asm</itemPath>
+      <itemPath>protocol.asm</itemPath>
       <itemPath>uart.asm</itemPath>
     </logicalFolder>
   </logicalFolder>

@@ -40,6 +40,13 @@ RECORD_LEN      EQU 17          ; "$R:HH:MM:SS,aaa#\n"
 FAN_MAX_PCT     EQU 100
 FAN_DEFAULT_PCT EQU 50          ; fan duty after reset until PC sends $F
 
+; ---- Temperature limits as 8-bit ADC values (shared by alarm logic + log) --
+; NTC 10k B3950 high side, 10k low side, ADRESH. Matches protocol.py's
+; adc_to_celsius(): 64 -> 2.3 C, 79 -> 8.0 C, 80 -> 8.4 C. 2-8 C = 64..79.
+; Out of range when adc_value < ADC_OK_MIN or adc_value > ADC_OK_MAX.
+ADC_OK_MIN      EQU 64
+ADC_OK_MAX      EQU 79
+
 ; ---- flags (bits of the 'sys_flags' byte in common RAM) --------------------
 F_TICK          EQU 0           ; set every 10 ms by the Timer1 ISR
 F_SEC           EQU 1           ; set every 1 s by the Timer1 ISR

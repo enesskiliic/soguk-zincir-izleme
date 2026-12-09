@@ -1,4 +1,3 @@
-import csv
 from collections import deque
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
@@ -6,6 +5,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 import protocol
+from history_export import HistoryCollector, save_csv
 from mock_pic import MockPIC
 from serial_manager import SerialManager, list_com_ports
 
@@ -22,7 +22,8 @@ class ColdChainApp(ctk.CTk):
         self.device = None
         self.is_connected = False
         self.temp_history = deque(maxlen=60)
-        self.eeprom_records = []
+        self.collector = HistoryCollector()   # $E# geçmişini toplar (history_export.py)
+        self.history_waiting = False           # geçmiş aktarımı sürüyor mu
 
         self._build_ui()
         self._refresh_ports()
@@ -186,6 +187,9 @@ class ColdChainApp(ctk.CTk):
         if not data:
             return
 
+        # Geçmiş paketlerini (R/END) toplayıcı karar verir; saati bozuk kayıtları eler
+        accepted = self.collector.feed(data)
+
         if data["type"] == "telemetry":
             temp = data["temp"]
             in_range = protocol.TEMP_MIN <= temp <= protocol.TEMP_MAX
@@ -206,14 +210,13 @@ class ColdChainApp(ctk.CTk):
             self.temp_history.append(temp)
             self._update_graph()
 
-        elif data["type"] == "eeprom_record":
-            self.eeprom_records.append(data)
+        elif data["type"] == "eeprom_record" and accepted:
             status = "LİMİT İHLALİ" if data["violation"] else "Normal"
             row = f"[{data['time']}]  Sıcaklık: {data['temp']:5.1f} °C  (ADC: {data['adc']:3d})  |  {status}\n"
             self._append_log(row)
 
         elif data["type"] == "eeprom_end":
-            self._append_log(f"--- Toplam {len(self.eeprom_records)} kayıt aktarıldı ---\n")
+            self._finish_history(f"--- Toplam {len(self.collector.records)} kayıt aktarıldı ---\n")
 
     def _update_graph(self):
         self._style_axes()
@@ -238,26 +241,48 @@ class ColdChainApp(ctk.CTk):
         if not self.is_connected:
             messagebox.showinfo("Bilgi", "Önce cihaza veya simülasyona bağlanın.")
             return
-        self.eeprom_records.clear()
+        self.collector.reset()
         self.log_box.configure(state="normal")
         self.log_box.delete("1.0", "end")
         self.log_box.insert("end", "EEPROM kayıtları isteniyor...\n")
         self.log_box.configure(state="disabled")
         self.device.send(protocol.cmd_request_eeprom())
+        if not self.history_waiting:
+            self.history_waiting = True
+            self.after(500, self._check_history_timeout)
+
+    def _check_history_timeout(self):
+        # $END# hiç gelmezse (paket kaybı, kablo) 3 sn sessizlikten sonra aktarımı bitir
+        if not self.history_waiting:
+            return
+        if self.collector.idle_for() > 3:
+            self._finish_history(
+                f"--- Zaman aşımı: $END# gelmedi, {len(self.collector.records)} kayıt alındı ---\n"
+            )
+        else:
+            self.after(500, self._check_history_timeout)
+
+    def _finish_history(self, msg: str):
+        if not self.history_waiting:
+            return  # istenmeden gelen $END# veya ikinci kez bitirme
+        self.history_waiting = False
+        self._append_log(msg)
+        if self.collector.records:
+            self._export_csv()  # aktarım bitince kaydetme penceresi açılır
 
     def _export_csv(self):
-        if not self.eeprom_records:
+        if not self.collector.records:
             messagebox.showinfo("Bilgi", "Kaydedilecek EEPROM verisi yok.")
             return
         path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV Dosyası", "*.csv")])
         if not path:
             return
-        with open(path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow(["Saat", "Sicaklik_C", "Ham_ADC", "Limit_Ihlali"])
-            for r in self.eeprom_records:
-                writer.writerow([r["time"], r["temp"], r["adc"], "Evet" if r["violation"] else "Hayir"])
-        messagebox.showinfo("Başarılı", f"Kayıtlar kaydedildi:\n{path}")
+        try:
+            n = save_csv(self.collector.records, path)
+        except OSError as e:  # dosya Excel'de açıksa vb.
+            messagebox.showerror("Hata", f"CSV yazılamadı:\n{e}")
+            return
+        messagebox.showinfo("Başarılı", f"{n} kayıt kaydedildi:\n{path}")
 
     def _handle_error(self, err_msg: str):
         self.is_connected = False

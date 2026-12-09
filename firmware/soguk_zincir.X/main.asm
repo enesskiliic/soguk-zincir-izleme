@@ -37,6 +37,7 @@
         GLOBAL tx_buf, tx_head, tx_tail
         GLOBAL uart_init, uart_getc, uart_putc
         GLOBAL proto_init, proto_rx_byte, proto_send_telemetry
+        GLOBAL log_init, log_second, log_dump_step      ; log.asm (Bil-3)
 #ifdef PROTO_SELFTEST
         GLOBAL proto_send_record, proto_send_end
         GLOBAL rec_hh, rec_mm, rec_ss, rec_adc
@@ -237,8 +238,8 @@ main_sec:
         btfss   sys_flags, F_SEC
         goto    main_rx
         bcf     sys_flags, F_SEC
-        ; INTEGRATION HOOK (1 s): ADC sample -> adc_value, alarm check,
-        ;                         EEPROM log (Bil-3) before telemetry
+        ; INTEGRATION HOOK (1 s): ADC sample -> adc_value, alarm check
+        call    log_second              ; RTC + EEPROM record every LOG_PERIOD s
         call    proto_send_telemetry
 
 main_rx:
@@ -250,10 +251,14 @@ main_rx:
         ; INTEGRATION HOOK: modules handle and clear their cmd_flags bits
         ;   CMD_FAN    -> PWM module applies fan_pct
         ;   CMD_MUTE   -> alarm logic silences buzzer
-        ;   CMD_EEDUMP -> Bil-3 sends records with proto_send_record,
-        ;                 then proto_send_end
+        ;   CMD_EEDUMP -> log_dump_step sends one record per pass, then
+        ;                 proto_send_end, and clears CMD_EEDUMP itself
 
-#ifdef PROTO_SELFTEST
+#ifndef PROTO_SELFTEST
+        BANKSEL cmd_flags
+        btfsc   cmd_flags, CMD_EEDUMP
+        call    log_dump_step
+#else
         ; ---- Test build only (firmware/test/sim_test.py): answer $E with two
         ; fixed records so the $R/$END packets can be checked without EEPROM.
         BANKSEL cmd_flags
@@ -309,6 +314,7 @@ sys_init:
         ; ---- UART + packet parser ----------------------------------------
         call    uart_init               ; leaves bank 0 selected
         call    proto_init
+        call    log_init                ; I2C, EEPROM write pointer (bank 0)
 
         ; ---- Timer1: internal clock, prescaler 1:1, 10 ms tick ----------
         BANKSEL T1CON

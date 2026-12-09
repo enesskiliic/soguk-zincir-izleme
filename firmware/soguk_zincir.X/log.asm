@@ -41,8 +41,8 @@ RTC_RD          EQU 0xD1
 EE_WR           EQU 0xA0
 EE_RD           EQU 0xA1
 LOG_PERIOD      EQU 60          ; saniye (demo icin 10 yapilabilir)
-LOG_ADC_LO      EQU 64          ; ~2 C  (Bil-1/EE'nin alarm esigiyle AYNI olmali)
-LOG_ADC_HI      EQU 80          ; ~8 C
+LOG_ADC_LO      EQU ADC_OK_MIN  ; 2-8 C limits, shared with the alarm logic
+LOG_ADC_HI      EQU ADC_OK_MAX  ; (config.inc: 64..79)
 DUMP_NEED       EQU 17          ; proto_send_record icin gereken bos TX byte
 CMD_EEDUMP_BIT  EQU 2           ; cmd_flags bit 2
 

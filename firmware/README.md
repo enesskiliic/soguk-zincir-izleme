@@ -74,7 +74,13 @@ each returns with bank 0 selected):
 | `log_second` | 1 s section, **before** telemetry | Count seconds; when a log interval is due, read the RTC and write one record (uses `adc_value`) |
 | `log_dump_step` | command section, while `CMD_EEDUMP` is set | Send **one** record per call (see the `CMD_EEDUMP` steps above); after the last one call `proto_send_end` and clear `CMD_EEDUMP` |
 
-When these exist, Bil-1 adds the three `call`s at the `INTEGRATION HOOK` comments.
+Implemented in `i2c.asm` + `log.asm` and called from `main.asm` (the test build keeps
+its two fixed `$E#` records instead of `log_dump_step`, because the simulator has no
+I2C devices). Temperature limits are shared in `config.inc` as `ADC_OK_MIN`/`ADC_OK_MAX`
+(64..79 = 2–8 °C); the alarm logic must use the same constants.
+
+Memory after integration: 826 of 8192 words (all in page 0, no `PAGESEL` needed);
+bank 0 has 16 bytes left, so new modules should put their variables in bank 1.
 
 **Record storage** (inside the EEPROM; Bil-3's choice, suggested):
 8 bytes per record = one aligned write that never crosses a 64-byte page:

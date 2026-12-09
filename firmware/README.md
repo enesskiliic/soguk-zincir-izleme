@@ -54,6 +54,40 @@ and command sections.
 7. No software delay loops in the main loop. Use the 10 ms tick (`F_TICK`) or 1 s (`F_SEC`).
 8. In a macro argument, write a comma as `2Ch` (`PUTC ','` does not assemble).
 
+## Contract for the EEPROM/RTC module (Bil-3)
+
+Agreed interface so `i2c.asm` / `log.asm` can be dropped in without changing the rest.
+
+**Pins and peripherals**
+
+- I2C uses the MSSP on **RC3 (SCL) / RC4 (SDA)**, 100 kHz: `SSPADD = 9` at 4 MHz.
+  External pull-ups: 2 × 4.7 kΩ to +5 V (from the BOM).
+- RC6/RC7 belong to the USART. Set TRIS bits with `bsf` only (never `movwf TRISC`).
+- 24LC256: control byte `0xA0`/`0xA1` (A0–A2 and WP tied to GND). DS3231: `0xD0`/`0xD1`.
+
+**Routines Bil-3 provides** (all called from the main loop, never from the ISR;
+each returns with bank 0 selected):
+
+| Routine | Called from | Job |
+|---|---|---|
+| `log_init` | `sys_init`, after `uart_init` | I2C init, read the EEPROM header (write pointer) |
+| `log_second` | 1 s section, **before** telemetry | Count seconds; when a log interval is due, read the RTC and write one record (uses `adc_value`) |
+| `log_dump_step` | command section, while `CMD_EEDUMP` is set | Send **one** record per call (see the `CMD_EEDUMP` steps above); after the last one call `proto_send_end` and clear `CMD_EEDUMP` |
+
+When these exist, Bil-1 adds the three `call`s at the `INTEGRATION HOOK` comments.
+
+**Record storage** (inside the EEPROM; Bil-3's choice, suggested):
+8 bytes per record = one aligned write that never crosses a 64-byte page:
+`FLAGS, YY, MM, DD, hh, mm, ss, ADC` (date/time in BCD as read from the DS3231,
+ADC = raw 8-bit `adc_value`, **not** °C; the PC converts). Only `hh, mm, ss, ADC`
+go to the PC, in the existing `$R:HH:MM:SS,aaa#` packet. The PC protocol is fixed in
+[`docs/packet_protocol.md`](../docs/packet_protocol.md): `$E#` asks for history,
+`$END#` ends it. Do not add a second history format.
+
+**Timing:** one I2C byte at 100 kHz is about 90 µs, so polling the MSSP is fine. The
+24LC256 write cycle is up to 5 ms: write at most one record per `log_second` call and
+do not poll for the write to finish in a loop longer than that.
+
 ## Project settings that matter
 
 Both are already set in `nbproject/configurations.xml`. Check them if you make a new project:

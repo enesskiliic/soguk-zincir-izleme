@@ -175,8 +175,14 @@ class ColdChainApp(ctk.CTk):
             self.is_connected = True
             self.btn_connect.configure(text="Bağlantıyı Kes")
             self.status_label.configure(text=f"Durum: {msg}", text_color="#2ecc71")
+            # PIC'in saatini (DS3231) PC saatine eşitle; kayıtlar doğru saatle tutulsun
+            self.after(1000, self._sync_time)
         else:
             messagebox.showerror("Bağlantı Hatası", msg)
+
+    def _sync_time(self):
+        if self.is_connected:
+            self.device.send(protocol.cmd_set_time())
 
     def _on_serial_line(self, line: str):
         # Arka plan thread'inden GUI'yi güvenli güncelle

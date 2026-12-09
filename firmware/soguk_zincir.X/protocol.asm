@@ -13,6 +13,7 @@
 ;   $Fnnn#   fan duty, nnn = 000..100   -> fan_pct, CMD_FAN
 ;   $M#      mute alarm                 -> CMD_MUTE
 ;   $E#      send EEPROM history        -> CMD_EEDUMP
+;   $SYYMMDDhhmmss#  set the RTC        -> set_yy..set_ss (BCD), CMD_SETTIME
 ; Anything else (unknown type, wrong length, bad digit, > 100) is ignored.
 ;
 ; Routines (call from page 0 code; all return with bank 0 selected):
@@ -32,6 +33,7 @@
         GLOBAL proto_init, proto_rx_byte
         GLOBAL proto_send_telemetry, proto_send_record, proto_send_end
         GLOBAL rec_hh, rec_mm, rec_ss, rec_adc
+        GLOBAL set_yy, set_mo, set_dd, set_hh, set_mi, set_ss
 
 ; ---- PUTC: queue one constant character -----------------------------------
 PUTC    MACRO   ch
@@ -56,6 +58,13 @@ rec_hh:         DS 1            ; hours   BCD (DS3231 format, 24 h)
 rec_mm:         DS 1            ; minutes BCD
 rec_ss:         DS 1            ; seconds BCD
 rec_adc:        DS 1            ; logged 8-bit ADC value
+; ---- New RTC time from $S (BCD), read by log_set_time --------------------
+set_yy:         DS 1
+set_mo:         DS 1
+set_dd:         DS 1
+set_hh:         DS 1
+set_mi:         DS 1
+set_ss:         DS 1
 
         PSECT code
 
@@ -136,6 +145,10 @@ prx_end:
         return                          ; unknown command
 
 prx_len4:
+        movf    pk_len, w               ; 13 chars: $SYYMMDDhhmmss#
+        xorlw   13
+        btfsc   STATUS, 2
+        goto    prx_settime
         ; $Fnnn#
         movf    pk_len, w
         xorlw   4
@@ -163,6 +176,59 @@ prx_mute:
 
 prx_eedump:
         bsf     cmd_flags, CMD_EEDUMP
+        return
+
+; ---- $SYYMMDDhhmmss# : check all 12 digits first, then pack to BCD ----------
+; (two passes, so a bad packet never changes set_yy..set_ss half way)
+prx_settime:
+        movf    pk_buf, w
+        xorlw   'S'
+        btfss   STATUS, 2
+        return
+        bcf     STATUS, 7               ; IRP = 0
+        movlw   low(pk_buf + 1)
+        movwf   FSR
+        movlw   12
+        movwf   pk_cnt
+pst_check:
+        movf    INDF, w
+        addlw   256 - '0'               ; C = 0 if char < '0'
+        btfss   STATUS, 0
+        return
+        sublw   9                       ; C = 0 if digit > 9
+        btfss   STATUS, 0
+        return
+        incf    FSR, f
+        decfsz  pk_cnt, f
+        goto    pst_check
+
+        movlw   low(pk_buf + 1)
+        movwf   FSR
+        call    get_bcd2
+        movwf   set_yy
+        call    get_bcd2
+        movwf   set_mo
+        call    get_bcd2
+        movwf   set_dd
+        call    get_bcd2
+        movwf   set_hh
+        call    get_bcd2
+        movwf   set_mi
+        call    get_bcd2
+        movwf   set_ss
+        bsf     cmd_flags, CMD_SETTIME
+        return
+
+; get_bcd2 - two ASCII digits at FSR -> W as packed BCD, FSR += 2
+get_bcd2:
+        swapf   INDF, w                 ; '1' = 31h -> 13h -> tens in high nibble
+        andlw   0F0h
+        movwf   pk_tmp
+        incf    FSR, f
+        movf    INDF, w
+        andlw   0Fh
+        iorwf   pk_tmp, w
+        incf    FSR, f
         return
 
 ; -----------------------------------------------------------------------------

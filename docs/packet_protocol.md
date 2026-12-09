@@ -19,7 +19,7 @@ Every packet is ASCII: `'$'` + body + `'#'` + `'\n'`.
 - `$` always starts a new packet. If a `#` is lost, only that packet is lost.
 - Bytes outside a packet (`\r`, `\n`, noise) are ignored by the PIC.
 - Packets that are invalid in any way (unknown type, wrong length, non-digit, out of range,
-  body longer than 8 chars) are dropped silently. The PC sees the effect in the next telemetry.
+  body longer than 13 chars) are dropped silently. The PC sees the effect in the next telemetry.
 - Numbers are decimal with leading zeros, so each packet type has a fixed length.
 
 ## PIC → PC
@@ -48,6 +48,7 @@ Record fields: `HH:MM:SS` from the DS3231 (BCD, 24 h) and the 8-bit ADC value at
 | `$Fnnn#` | `$F075#` | `fan_pct = nnn`, sets `CMD_FAN`. Must be exactly 3 digits, 000–100. |
 | `$M#` | `$M#` | sets `CMD_MUTE` (same action as the mute button) |
 | `$E#` | `$E#` | sets `CMD_EEDUMP`. EEPROM module sends `$R…` records, then `$END#` |
+| `$SYYMMDDhhmmss#` | `$S261210143005#` | sets the DS3231 clock (BCD, 24 h). Exactly 12 digits, else ignored. The GUI sends it with the PC time on every connect |
 
 The PC may end commands with `\n` or `\r\n`; both are ignored.
 

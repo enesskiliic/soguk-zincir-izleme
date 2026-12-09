@@ -24,6 +24,7 @@
       <itemPath>i2c.asm</itemPath>
       <itemPath>log.asm</itemPath>
       <itemPath>alarm.asm</itemPath>
+      <itemPath>io.asm</itemPath>
     </logicalFolder>
   </logicalFolder>
   <sourceRootList>

@@ -84,3 +84,11 @@ def cmd_mute_alarm() -> str:
 
 def cmd_request_eeprom() -> str:
     return "$E#\n"
+
+
+def cmd_set_time(now=None) -> str:
+    # PIC'in DS3231 saatini PC saatine eşitler: $SYYMMDDhhmmss#
+    # Arayüz bağlanınca bir kez gönderir.
+    from datetime import datetime
+    now = now or datetime.now()
+    return f"$S{now:%y%m%d%H%M%S}#\n"

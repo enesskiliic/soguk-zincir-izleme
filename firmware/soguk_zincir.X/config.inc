@@ -34,7 +34,7 @@ TX_BUF_SIZE     EQU 32          ; > longest packet, so one packet never blocks
 TX_BUF_MASK     EQU TX_BUF_SIZE - 1
 
 ; ---- Packet protocol (see docs/packet_protocol.md) ------------------------
-PK_MAX_LEN      EQU 8           ; max chars between '$' and '#' (PC -> PIC)
+PK_MAX_LEN      EQU 13          ; max chars between '$' and '#' ($SYYMMDDhhmmss#)
 TELEM_LEN       EQU 22          ; "$T:aaa,D:d,A:a,F:fff#\n"
 RECORD_LEN      EQU 17          ; "$R:HH:MM:SS,aaa#\n"
 FAN_MAX_PCT     EQU 100
@@ -72,9 +72,16 @@ F_RX_ERR        EQU 3           ; UART framing/overrun error happened
 CMD_FAN         EQU 0           ; $Fnnn# : new value in fan_pct   -> PWM module
 CMD_MUTE        EQU 1           ; $M#    : mute the alarm         -> alarm logic
 CMD_EEDUMP      EQU 2           ; $E#    : send EEPROM history    -> Bil-3 log
+CMD_SETTIME     EQU 3           ; $S...# : new time in set_yy..set_ss -> log_set_time
 
-; ---- Pins (TENTATIVE - confirm with the EE team) ---------------------------
-; RD0 : heartbeat output, toggles every 10 ms tick (scope / simulator check)
-HEARTBEAT_BIT   EQU 0           ; PORTD bit
+; ---- Pins (wiring table: firmware/README.md, "For the EE team") ----------
+; Fixed by the peripherals: RA0/AN0 NTC, RC2/CCP1 fan PWM, RC3/RC4 I2C,
+; RC6/RC7 UART. The bits below can be moved if the board needs it.
+DOOR_BIT        EQU 0           ; PORTB: door switch, high = open
+MUTE_BTN_BIT    EQU 1           ; PORTB: mute button to GND
+HEARTBEAT_BIT   EQU 0           ; PORTD: toggles every 10 ms (scope check)
+LED_RED_BIT     EQU 1           ; PORTD: red LED   = problem
+LED_GREEN_BIT   EQU 2           ; PORTD: green LED = all good
+BUZZER_BIT      EQU 3           ; PORTD: buzzer via BC337
 
 #endif

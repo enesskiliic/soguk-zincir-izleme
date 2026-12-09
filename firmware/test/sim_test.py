@@ -49,6 +49,9 @@ DOOR_ALARM_SEC = _equ("DOOR_ALARM_SEC")
 CMD_FAN, CMD_MUTE, CMD_EEDUMP = 0x01, 0x02, 0x04
 F_RX_OVF, F_RX_ERR = 0x04, 0x08
 
+SET_TIME = ("set_yy", "set_mo", "set_dd", "set_hh", "set_mi", "set_ss")  # $S target
+CCPR1L = 0x15                 # PWM duty register (fan)
+
 failures = []
 
 
@@ -74,7 +77,7 @@ def build(out: Path) -> dict:
     text = map_file.read_text(errors="ignore")
     symbols = {}
     for name in ("main_loop", "isr_tmr1_reload", "adc_value", "door_open",
-                 "alarm_on", "fan_pct", "cmd_flags", "sys_flags"):
+                 "alarm_on", "fan_pct", "cmd_flags", "sys_flags", *SET_TIME):
         m = re.search(rf"(?m)\b{name}\s+\S+\s+([0-9A-F]{{4}})\b", text)
         if not m:
             sys.exit(f"symbol {name} not found in map file (is it GLOBAL?)")
@@ -126,6 +129,8 @@ def test_packets(out: Path, sym: dict):
         (2500, b"zz$F1#\n$F200#\n$Fa12#\n$#\n$Q#\n$F0750000000#\n"),  # all invalid
         (3500, b"$M#\n$E#\n"),                       # mute + history request
         (4500, b"$F0$F033#\n"),                      # '$' restarts a packet
+        (5000, b"$S261210143005#\n"),                # set RTC: 26-12-10 14:30:05
+        (5500, b"$S26121014300A#\n$S2612101430#\n$S2612101430050#\n"),  # all ignored
     ]
     scl = scl_file(out, events)
     uart_out = out / "uart.txt"
@@ -148,9 +153,13 @@ write /r 0x{sym['door_open']:x} 0x01
 continue
 wait 6000
 halt
+wait 2000
+x /r1xb 0x{sym['cmd_flags']:x}
 x /r1xb 0x{sym['cmd_flags']:x}
 x /r1xb 0x{sym['sys_flags']:x}
 x /r1xb 0x{sym['fan_pct']:x}
+x /r1xb 0x{CCPR1L:x}
+{chr(10).join(f"x /r1xb 0x{sym[n]:x}" for n in SET_TIME)}
 quit
 """
     log = run_mdb(out, script)
@@ -187,7 +196,13 @@ quit
     flags = read_ram(log, sym["sys_flags"])
     if cmd is None or flags is None:
         print("  (could not read RAM from mdb output; tail follows)\n" + log[-1500:])
-    check(cmd == CMD_FAN, f"cmd_flags = FAN only (MUTE and EEDUMP consumed), got {cmd}")
+    check(cmd == 0, f"cmd_flags = 0: FAN, MUTE, EEDUMP, SETTIME all handled, got {cmd}")
+    duty = read_ram(log, CCPR1L)
+    check(duty == 33, f"fan PWM duty CCPR1L = fan_pct = 33, got {duty}")
+    t = [read_ram(log, sym[n]) for n in SET_TIME]
+    check(t == [0x26, 0x12, 0x10, 0x14, 0x30, 0x05],
+          "$S261210143005# -> BCD 26 12 10 14 30 05, bad $S packets ignored "
+          f"(got {' '.join('--' if v is None else f'{v:02X}' for v in t)})")
     check(flags is not None and flags & (F_RX_OVF | F_RX_ERR) == 0,
           f"no RX overflow/error flags, sys_flags = {flags}")
 
@@ -253,7 +268,7 @@ def test_alarm(out: Path, sym: dict):
                   f"write /r 0x{sym['door_open']:x} 0x{door:02X}"]
         if mute:   # same as the parser receiving $M# (CMD_FAN stays set: no PWM module)
             steps.append(f"write /r 0x{sym['cmd_flags']:x} 0x{CMD_FAN | CMD_MUTE:02X}")
-        steps += ["continue", "wait 3500"]
+        steps += ["continue", "wait 6000"]
     steps = "\n".join(steps)
     script = f"""device PIC16F877A
 set uart1io.uartioenabled true
@@ -265,6 +280,8 @@ run
 wait 1500
 {steps}
 halt
+wait 2000
+x /r1xb 0x{sym['cmd_flags']:x}
 x /r1xb 0x{sym['cmd_flags']:x}
 quit
 """
@@ -278,7 +295,8 @@ quit
     for i, (name, adc, door, _) in enumerate(ALARM_PHASES):
         got = [t["alarm"] for t in telem if (t["adc"], t["door"]) == (adc, door)]
         want = [e for t, e in zip(telem, expected) if (t["adc"], t["door"]) == (adc, door)]
-        check(len(got) >= DOOR_ALARM_SEC + 1 and got == want,
+        need = DOOR_ALARM_SEC + 1 if door else 2   # door phases must reach the delay
+        check(len(got) >= need and got == want,
               f"{name:31s} A = {''.join(map(str, got)) or '-'}"
               + ("" if got == want else f"  (expected {''.join(map(str, want))})"))
     # spot checks on the model itself, so a wrong model can't hide a bug

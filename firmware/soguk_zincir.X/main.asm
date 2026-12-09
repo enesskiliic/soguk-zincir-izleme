@@ -38,7 +38,9 @@
         GLOBAL uart_init, uart_getc, uart_putc
         GLOBAL proto_init, proto_rx_byte, proto_send_telemetry
         GLOBAL log_init, log_second, log_dump_step      ; log.asm (Bil-3)
+        GLOBAL log_set_time
         GLOBAL alarm_init, alarm_second, alarm_mute     ; alarm.asm
+        GLOBAL io_init, io_inputs, io_outputs, io_adc_sample, io_apply_fan ; io.asm
 #ifdef PROTO_SELFTEST
         GLOBAL proto_send_record, proto_send_end
         GLOBAL rec_hh, rec_mm, rec_ss, rec_adc
@@ -65,7 +67,7 @@ isr_tmp:        DS 1            ; scratch for ISR only
 ;   GPIO module (EE)     -> door_open  -> telemetry, alarm logic
 ;   alarm logic          -> alarm_on   -> telemetry (A:), buzzer
 ;   alarm logic          -> alarm_cond -> red/green LED
-;   protocol ($F) / auto -> fan_pct    -> PWM module, telemetry
+;   protocol ($F)        -> fan_pct    -> io.asm (PWM), telemetry
 ;   protocol ($F/$M/$E)  -> cmd_flags  -> PWM / alarm / EEPROM modules
 ; =============================================================================
         PSECT udata_bank0
@@ -234,14 +236,20 @@ main_loop:
         BANKSEL PORTD
         movlw   1 << HEARTBEAT_BIT      ; heartbeat: RD0 toggles every 10 ms
         xorwf   PORTD, f
-        ; INTEGRATION HOOK (10 ms): button/door debounce, buzzer pattern
+        ; (test build: sim_test.py writes door_open and adc_value itself)
+#ifndef PROTO_SELFTEST
+        call    io_inputs               ; door + mute button debounce
+#endif
+        call    io_outputs              ; LEDs, buzzer
 
 main_sec:
         ; ---- 1 s tasks ---------------------------------------------------
         btfss   sys_flags, F_SEC
         goto    main_rx
         bcf     sys_flags, F_SEC
-        ; INTEGRATION HOOK (1 s): ADC sample -> adc_value (before the alarm)
+#ifndef PROTO_SELFTEST
+        call    io_adc_sample           ; NTC -> adc_value (before the alarm)
+#endif
         call    alarm_second            ; alarm_cond / alarm_on from adc + door
         call    log_second             ; RTC + EEPROM record every LOG_PERIOD s
         call    proto_send_telemetry
@@ -252,15 +260,21 @@ main_rx:
         btfsc   STATUS, 0
         call    proto_rx_byte           ; sets bits in cmd_flags
 
-        ; INTEGRATION HOOK: modules handle and clear their cmd_flags bits
-        ;   CMD_FAN    -> PWM module applies fan_pct
+        ; ---- Commands: each handler clears its own cmd_flags bit ----------
+        ;   CMD_FAN    -> io_apply_fan sets the PWM duty from fan_pct
         ;   CMD_MUTE   -> alarm_mute silences the alarm and clears CMD_MUTE
         ;                 (the mute button sets CMD_MUTE too)
         ;   CMD_EEDUMP -> log_dump_step sends one record per pass, then
         ;                 proto_send_end, and clears CMD_EEDUMP itself
         BANKSEL cmd_flags
+        btfsc   cmd_flags, CMD_FAN
+        call    io_apply_fan
+        BANKSEL cmd_flags
         btfsc   cmd_flags, CMD_MUTE
         call    alarm_mute
+        BANKSEL cmd_flags
+        btfsc   cmd_flags, CMD_SETTIME  ; $S: write the PC's time to the DS3231
+        call    log_set_time
 
 #ifndef PROTO_SELFTEST
         BANKSEL cmd_flags
@@ -312,7 +326,7 @@ sys_init:
         movlw   FAN_DEFAULT_PCT
         movwf   fan_pct
         clrf    cmd_flags
-        bsf     cmd_flags, CMD_FAN      ; PWM module applies the default
+        bsf     cmd_flags, CMD_FAN      ; io_apply_fan applies the default
 
         ; ---- Ports -------------------------------------------------------
         BANKSEL PORTD
@@ -324,6 +338,7 @@ sys_init:
         call    uart_init               ; leaves bank 0 selected
         call    proto_init
         call    alarm_init
+        call    io_init                 ; ADC, PWM, door, button, LEDs
         call    log_init                ; I2C, EEPROM write pointer (bank 0)
 
         ; ---- Timer1: internal clock, prescaler 1:1, 10 ms tick ----------

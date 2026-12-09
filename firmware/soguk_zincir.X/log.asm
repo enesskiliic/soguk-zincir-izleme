@@ -32,7 +32,9 @@ GLOBAL uart_tx_free, proto_send_record, proto_send_end
 GLOBAL i2c_err, i2c_init, i2c_recover, i2c_start, i2c_restart, i2c_stop
 GLOBAL i2c_write, i2c_read_ack, i2c_read_nack
 ; --- bu dosyanin disa actiklari ---
-GLOBAL log_init, log_second, log_dump_step
+GLOBAL log_init, log_second, log_dump_step, log_set_time
+; --- protocol.asm: $S ile gelen yeni saat (BCD) ---
+GLOBAL set_yy, set_mo, set_dd, set_hh, set_mi, set_ss
 
 ; Bit numaralari: bu DFP'de Z ve C adlari tanimli degil
 B_C             EQU 0           ; STATUS.C
@@ -49,20 +51,10 @@ LOG_ADC_HI      EQU ADC_OK_MAX  ; config.inc: ortak esik (79 -> ~8 C)
 DUMP_NEED       EQU 17          ; proto_send_record icin gereken bos TX byte
 CMD_EEDUMP_BIT  EQU 2           ; cmd_flags bit 2
 
-; --- DS3231 saat ayari (BCD) ---
-; RTC_FORCE_SET = 1 iken log_init, acilista saati asagidaki degerlere YAZAR.
-; DIKKAT: saati ayarladiktan sonra mutlaka 0 yapip yeniden yukleyin,
-; yoksa her reset'te saat bu degerlere doner!
-; (Bu satirlarda #define sonuna yorum yazmayin.)
-#define RTC_FORCE_SET   0
-#define RTC_SET_YY      0x26
-#define RTC_SET_MO      0x12
-#define RTC_SET_DD      0x10
-#define RTC_SET_DOW     0x04
-#define RTC_SET_HH      0x14
-#define RTC_SET_MI      0x30
-#define RTC_SET_SS      0x00
-; RTC_SET_DOW: 1=Pazartesi ... 7=Pazar. Hepsi BCD: 14:30 icin HH=0x14, MI=0x30
+; --- DS3231 saat ayari ---
+; Saat PC'den ayarlanir: arayuz baglaninca $SYYMMDDhhmmss# gonderir,
+; protocol.asm set_yy..set_ss'e (BCD) yazip CMD_SETTIME kurar,
+; ana dongu log_set_time'i cagirir. Derleyip yeniden yuklemek gerekmez.
 
 PSECT udata_bank0
 ee_ptr_h:   DS 1                ; sonraki yazma adresi
@@ -92,10 +84,6 @@ PSECT code
 ; =====================================================================
 log_init:
     call    i2c_init
-#if RTC_FORCE_SET
-    call    rtc_set                 ; saati bir kez ayarla (bayrak 1 iken)
-    call    i2c_recover             ; hata olduysa temizle, EEPROM okumasi yine denensin
-#endif
     clrf    log_cnt
     clrf    log_state
     clrf    log_prev
@@ -297,7 +285,19 @@ rtc_read:
     call    i2c_stop
     return
 
-; DS3231 saatini RTC_SET_* sabitlerine ayarlar (24 saat modu), sonra
+; =====================================================================
+; log_set_time : cmd_flags.CMD_SETTIME set iken cagrilir ($S komutu).
+; DS3231'e set_yy..set_ss'i yazar, bayragi temizler.
+; =====================================================================
+log_set_time:
+    bcf     cmd_flags,CMD_SETTIME
+    call    rtc_set
+    movf    i2c_err,f
+    btfss   STATUS,B_Z
+    call    i2c_recover             ; RTC yoksa / hata: sistemi kilitleme
+    return
+
+; DS3231 saatini set_yy..set_ss'e ayarlar (24 saat modu), sonra
 ; durum yazmacindaki OSF (osilator durdu) bayragini temizler.
 ; Yazmaclar: 00=sn 01=dk 02=saat 03=haftanin gunu 04=gun 05=ay 06=yil
 rtc_set:
@@ -306,19 +306,19 @@ rtc_set:
     call    i2c_write
     movlw   0x00                    ; saniye yazmacindan basla
     call    i2c_write
-    movlw   RTC_SET_SS
+    movf    set_ss,w
     call    i2c_write
-    movlw   RTC_SET_MI
+    movf    set_mi,w
     call    i2c_write
-    movlw   RTC_SET_HH
+    movf    set_hh,w
     call    i2c_write               ; bit6=0 -> 24 saat modu
-    movlw   RTC_SET_DOW
+    movlw   1                       ; haftanin gunu: kullanilmiyor
     call    i2c_write
-    movlw   RTC_SET_DD
+    movf    set_dd,w
     call    i2c_write
-    movlw   RTC_SET_MO
+    movf    set_mo,w
     call    i2c_write
-    movlw   RTC_SET_YY
+    movf    set_yy,w
     call    i2c_write
     call    i2c_stop
     call    i2c_start               ; durum yazmaci (0x0F) = 0 -> OSF temiz

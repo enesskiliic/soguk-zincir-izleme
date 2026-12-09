@@ -8,45 +8,21 @@ DFP `PIC16Fxxx_DFP 1.8.167`, 4 MHz XT crystal.
 
 ---
 
-## For the EE team: wiring
+## Pin map (what the firmware expects)
 
-Build the circuit exactly like this table and the code works without changes.
-(If a pin must move, change only the `..._BIT` lines in `config.inc` and tell Bil-1.)
+Defined in `config.inc`. If the circuit uses other pins, change the `..._BIT` lines there.
 
-| PIC pin | Connect to | Parts (from the BOM) |
+| PIC pin | Use | Firmware |
 |---|---|---|
-| 1 MCLR | 10 kΩ to +5 V, reset button from pin 1 to GND | 10 kΩ, push button |
-| 11, 32 VDD / 12, 31 VSS | +5 V / GND, one 100 nF from each VDD to GND close to the chip | 2 × 100 nF |
-| 13, 14 OSC1/OSC2 | 4 MHz crystal, each leg 22 pF to GND | crystal, 2 × 22 pF |
-| 2 RA0/AN0 | NTC divider: +5 V → NTC → **RA0** → 10 kΩ (1 %) → GND | NTC 10K B3950, 10 kΩ 1 % |
-| 33 RB0 | Door microswitch: RB0 → switch → GND. Door closed = switch pressed | microswitch, 10 kΩ to +5 V (optional, internal pull-up is on) |
-| 34 RB1 | Mute button: RB1 → button → GND | push button, 10 kΩ to +5 V (optional) |
-| 20 RD1 | Red LED: RD1 → 330 Ω → LED → GND | red LED, 330 Ω |
-| 21 RD2 | Green LED: RD2 → 330 Ω → LED → GND | green LED, 330 Ω |
-| 22 RD3 | Buzzer: RD3 → 1 kΩ → BC337 base; emitter → GND; buzzer between +5 V and collector | BC337, 1 kΩ, active buzzer |
-| 17 RC2/CCP1 | Fan: RC2 → 220 Ω → IRLZ44N gate, 100 kΩ gate → GND; source → GND; fan between +5 V and drain; 1N5819 across the fan (stripe to +5 V); 470 µF across the fan supply | IRLZ44N, 220 Ω, 100 kΩ, 1N5819, 470 µF |
-| 18 RC3 / 23 RC4 | I2C SCL / SDA to DS3231 and 24LC256, each line 4.7 kΩ to +5 V | 2 × 4.7 kΩ |
-| 25 RC6 TX / 26 RC7 RX | USB-TTL (CH340): RC6 → module **RX**, RC7 → module **TX**, GND → GND | CH340 module set to **5 V** |
-| 19 RD0 | Optional: scope test point, toggles every 10 ms (shows the PIC is running) | — |
-
-24LC256 (DIP-8): pins 1, 2, 3 (A0–A2), 4 (VSS) **and 7 (WP)** to GND, 8 to +5 V, 5 SDA, 6 SCL,
-100 nF from pin 8 to GND. If WP is left open the EEPROM will not save anything.
-
-DS3231 module: VCC, GND, SDA, SCL. With the non-rechargeable CR2032 from the BOM, check the
-module: many cheap ones (ZS-042) have a charging diode + resistor next to the battery holder.
-Remove that resistor or diode, otherwise the battery can swell.
-
-Supply: 5 V 2 A adapter, 100 µF and 10 µF across the supply on the breadboard.
-
-**What should happen at power-up:** green LED on, the PC program shows the temperature
-every second. Open the door for more than 30 s → red LED + beeping buzzer. Press the mute
-button → buzzer stops, red LED stays on until the problem is gone. The fan starts at 50 %.
-
-**First hardware checks if something does not work:**
-1. RD0 toggles (scope/LED) → the PIC and crystal run. If not: crystal, MCLR, power.
-2. No data on the PC → swap TX/RX, check the CH340 is set to 5 V and the baud is 9600.
-3. Temperature shows about −40 or +150 °C → the NTC or the 10 kΩ is not connected.
-4. History stays empty → WP of the 24LC256 not on GND, or I2C pull-ups missing.
+| RA0/AN0 | NTC divider (+5 V → NTC → RA0 → 10 kΩ → GND) | `adc_value` = ADRESH |
+| RB0 | Door switch to GND, high = door open (internal pull-up on) | `door_open` |
+| RB1 | Mute button to GND, low = pressed | sets `CMD_MUTE` |
+| RD1 / RD2 | Red / green LED, active high | `alarm_cond` |
+| RD3 | Buzzer driver, active high, beeps 0.5 s on / off | `alarm_on` |
+| RC2/CCP1 | Fan PWM 10 kHz, active high | duty = `fan_pct` % |
+| RC3 / RC4 | I2C SCL / SDA (DS3231 0xD0, 24LC256 0xA0) | `i2c.asm` |
+| RC6 / RC7 | UART TX / RX, 9600 8N1 | `uart.asm` |
+| RD0 | Heartbeat, toggles every 10 ms (optional test point) | `main.asm` |
 
 ---
 

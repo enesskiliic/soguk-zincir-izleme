@@ -46,6 +46,20 @@ FAN_DEFAULT_PCT EQU 50          ; fan duty after reset until PC sends $F
 ; Out of range when adc_value < ADC_OK_MIN or adc_value > ADC_OK_MAX.
 ADC_OK_MIN      EQU 64
 ADC_OK_MAX      EQU 79
+; Hysteresis: a temperature alarm ends only when the reading is back inside
+; ADC_CLR_MIN..ADC_CLR_MAX (66 -> 2.7 C, 78 -> 7.6 C), same as mock_pic.py.
+; Stops the alarm from toggling while the reading sits on a limit.
+ADC_CLR_MIN     EQU 66
+ADC_CLR_MAX     EQU 78
+
+; ---- Door alarm delay -----------------------------------------------------
+; The door must stay open this many seconds before it raises the alarm
+; (normal loading/unloading should not sound the buzzer). Max 254.
+#ifdef PROTO_SELFTEST
+DOOR_ALARM_SEC  EQU 3           ; short, so sim_test.py runs quickly
+#else
+DOOR_ALARM_SEC  EQU 30
+#endif
 
 ; ---- flags (bits of the 'sys_flags' byte in common RAM) --------------------
 F_TICK          EQU 0           ; set every 10 ms by the Timer1 ISR

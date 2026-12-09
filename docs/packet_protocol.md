@@ -36,7 +36,7 @@ Telemetry fields:
 |---|---|---|---|
 | `T:aaa` | 000–255 | NTC voltage, 8-bit ADC (ADRESH, left-justified); PC converts to °C | `adc_value` (ADC module) |
 | `D:d` | 0/1 | door: 0 = closed, 1 = open | `door_open` (GPIO module) |
-| `A:a` | 0/1 | alarm: 0 = none, 1 = active | `alarm_on` (alarm logic) |
+| `A:a` | 0/1 | alarm sounding: 1 = temperature outside 2–8 °C or door open ≥ 30 s, and not muted; 0 after `$M#` until the problem clears | `alarm_on` (`alarm.asm`) |
 | `F:fff` | 000–100 | fan PWM duty in % | `fan_pct` (set by `$F`, read by PWM module) |
 
 Record fields: `HH:MM:SS` from the DS3231 (BCD, 24 h) and the 8-bit ADC value at that time.

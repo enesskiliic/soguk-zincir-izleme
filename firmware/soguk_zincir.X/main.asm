@@ -32,12 +32,13 @@
 
 ; ---- Symbols shared between modules ---------------------------------------
         GLOBAL sys_flags, tick_count
-        GLOBAL adc_value, door_open, alarm_on, fan_pct, cmd_flags
+        GLOBAL adc_value, door_open, alarm_on, alarm_cond, fan_pct, cmd_flags
         GLOBAL rx_buf, rx_head, rx_tail
         GLOBAL tx_buf, tx_head, tx_tail
         GLOBAL uart_init, uart_getc, uart_putc
         GLOBAL proto_init, proto_rx_byte, proto_send_telemetry
         GLOBAL log_init, log_second, log_dump_step      ; log.asm (Bil-3)
+        GLOBAL alarm_init, alarm_second, alarm_mute     ; alarm.asm
 #ifdef PROTO_SELFTEST
         GLOBAL proto_send_record, proto_send_end
         GLOBAL rec_hh, rec_mm, rec_ss, rec_adc
@@ -62,14 +63,16 @@ isr_tmp:        DS 1            ; scratch for ISR only
 ;   writer                  variable      reader
 ;   ADC module (EE)      -> adc_value  -> telemetry ($T)
 ;   GPIO module (EE)     -> door_open  -> telemetry, alarm logic
-;   alarm logic          -> alarm_on   -> telemetry, LED/buzzer
+;   alarm logic          -> alarm_on   -> telemetry (A:), buzzer
+;   alarm logic          -> alarm_cond -> red/green LED
 ;   protocol ($F) / auto -> fan_pct    -> PWM module, telemetry
 ;   protocol ($F/$M/$E)  -> cmd_flags  -> PWM / alarm / EEPROM modules
 ; =============================================================================
         PSECT udata_bank0
 adc_value:      DS 1            ; NTC reading, 8-bit (ADRESH, left-justified)
 door_open:      DS 1            ; 0 = closed, 1 = open
-alarm_on:       DS 1            ; 0 = no alarm, 1 = alarm active
+alarm_on:       DS 1            ; 1 = alarm sounding (problem and not muted)
+alarm_cond:     DS 1            ; 1 = problem exists (also while muted)
 fan_pct:        DS 1            ; fan duty 0..100 %
 cmd_flags:      DS 1            ; CMD_FAN, CMD_MUTE, CMD_EEDUMP
 
@@ -238,8 +241,9 @@ main_sec:
         btfss   sys_flags, F_SEC
         goto    main_rx
         bcf     sys_flags, F_SEC
-        ; INTEGRATION HOOK (1 s): ADC sample -> adc_value, alarm check
-        call    log_second              ; RTC + EEPROM record every LOG_PERIOD s
+        ; INTEGRATION HOOK (1 s): ADC sample -> adc_value (before the alarm)
+        call    alarm_second            ; alarm_cond / alarm_on from adc + door
+        call    log_second             ; RTC + EEPROM record every LOG_PERIOD s
         call    proto_send_telemetry
 
 main_rx:
@@ -250,9 +254,13 @@ main_rx:
 
         ; INTEGRATION HOOK: modules handle and clear their cmd_flags bits
         ;   CMD_FAN    -> PWM module applies fan_pct
-        ;   CMD_MUTE   -> alarm logic silences buzzer
+        ;   CMD_MUTE   -> alarm_mute silences the alarm and clears CMD_MUTE
+        ;                 (the mute button sets CMD_MUTE too)
         ;   CMD_EEDUMP -> log_dump_step sends one record per pass, then
         ;                 proto_send_end, and clears CMD_EEDUMP itself
+        BANKSEL cmd_flags
+        btfsc   cmd_flags, CMD_MUTE
+        call    alarm_mute
 
 #ifndef PROTO_SELFTEST
         BANKSEL cmd_flags
@@ -300,6 +308,7 @@ sys_init:
         clrf    adc_value
         clrf    door_open
         clrf    alarm_on
+        clrf    alarm_cond
         movlw   FAN_DEFAULT_PCT
         movwf   fan_pct
         clrf    cmd_flags
@@ -314,6 +323,7 @@ sys_init:
         ; ---- UART + packet parser ----------------------------------------
         call    uart_init               ; leaves bank 0 selected
         call    proto_init
+        call    alarm_init
         call    log_init                ; I2C, EEPROM write pointer (bank 0)
 
         ; ---- Timer1: internal clock, prescaler 1:1, 10 ms tick ----------

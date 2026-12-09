@@ -1,0 +1,59 @@
+; =============================================================================
+; config.inc - Project-wide constants (Cold Chain Monitor, PIC16F877A)
+; Included by every .asm file. Change clock/baud/pins here only.
+; =============================================================================
+
+#ifndef CONFIG_INC
+#define CONFIG_INC
+
+; ---- Clock ------------------------------------------------------------------
+; 4 MHz crystal -> Fcy = Fosc/4 = 1 MHz -> 1 instruction cycle = 1 us
+FOSC_HZ         EQU 4000000
+
+; ---- Timer1 : 10 ms system tick -------------------------------------------
+; Prescaler 1:1, internal clock -> 1 count = 1 us -> 10 ms = 10000 counts.
+; The ISR stops Timer1 for TMR1_STOP_CYCLES cycles while it ADDS the preload
+; to the running counter (this keeps interrupt latency from drifting the tick).
+TICK_COUNTS        EQU 10000
+TMR1_STOP_CYCLES   EQU 7
+TMR1_RELOAD        EQU 65536 - TICK_COUNTS + TMR1_STOP_CYCLES
+
+; Ticks per second (100 x 10 ms = 1 s) - used for periodic telemetry
+TICKS_PER_SEC   EQU 100
+
+; ---- UART : 9600 baud, 8N1 ------------------------------------------------
+; BRGH = 1 : SPBRG = Fosc / (16 * baud) - 1 = 4e6 / 153600 - 1 = 25.04 -> 25
+; Actual baud = 4e6 / (16 * 26) = 9615 (+0.16 % error)
+UART_SPBRG      EQU 25
+
+; Ring buffer sizes (must be powers of 2). One slot is always kept empty,
+; so a buffer holds SIZE-1 bytes.
+RX_BUF_SIZE     EQU 16
+RX_BUF_MASK     EQU RX_BUF_SIZE - 1
+TX_BUF_SIZE     EQU 32          ; > longest packet, so one packet never blocks
+TX_BUF_MASK     EQU TX_BUF_SIZE - 1
+
+; ---- Packet protocol (see docs/packet_protocol.md) ------------------------
+PK_MAX_LEN      EQU 8           ; max chars between '$' and '#' (PC -> PIC)
+TELEM_LEN       EQU 22          ; "$T:aaa,D:d,A:a,F:fff#\n"
+RECORD_LEN      EQU 17          ; "$R:HH:MM:SS,aaa#\n"
+FAN_MAX_PCT     EQU 100
+FAN_DEFAULT_PCT EQU 50          ; fan duty after reset until PC sends $F
+
+; ---- flags (bits of the 'sys_flags' byte in common RAM) --------------------
+F_TICK          EQU 0           ; set every 10 ms by the Timer1 ISR
+F_SEC           EQU 1           ; set every 1 s by the Timer1 ISR
+F_RX_OVF        EQU 2           ; RX ring buffer overflowed (byte dropped)
+F_RX_ERR        EQU 3           ; UART framing/overrun error happened
+
+; ---- command flags (bits of 'cmd_flags', set by protocol.asm) --------------
+; The module that owns the action clears the flag after handling it.
+CMD_FAN         EQU 0           ; $Fnnn# : new value in fan_pct   -> PWM module
+CMD_MUTE        EQU 1           ; $M#    : mute the alarm         -> alarm logic
+CMD_EEDUMP      EQU 2           ; $E#    : send EEPROM history    -> Bil-3 log
+
+; ---- Pins (TENTATIVE - confirm with the EE team) ---------------------------
+; RD0 : heartbeat output, toggles every 10 ms tick (scope / simulator check)
+HEARTBEAT_BIT   EQU 0           ; PORTD bit
+
+#endif

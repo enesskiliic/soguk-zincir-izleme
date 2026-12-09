@@ -10,7 +10,9 @@
 ; EEPROM duzeni (24LC256, 32 KB):
 ;   0x0000-0x0001 : sonraki yazma adresi (yuksek, dusuk byte)
 ;   0x0010 ...    : 8 byte'lik kayitlar, 8'in katlarinda (64 B sayfa sinirini asmaz)
-;   Kayit: [0]=FLAGS (0xA0 | olaylar; 0xFF=bos)  bit0 = ADC limit disi
+;   Kayit: [0]=FLAGS (0xA0 | olaylar; 0xFF=bos)
+;                    bit0 = ADC limit disi, bit1 = kapi acik, bit2 = alarm aktif
+;          Kapi/alarm degisince periyot beklenmeden hemen kayit yazilir.
 ;          [1]=YY [2]=MM [3]=DD [4]=hh [5]=mm [6]=ss  (BCD, DS3231'den)
 ;          [7]=ADC (ham 8 bit)
 ;   Dolunca (0x8000) yazma durur.
@@ -24,6 +26,7 @@ PSECT code,global,class=CODE,delta=2
 
 ; --- Bil-1 tarafindan saglananlar ---
 GLOBAL adc_value, cmd_flags, rec_hh, rec_mm, rec_ss, rec_adc
+GLOBAL door_open, alarm_on              ; 0/1, bank0 (Bil-1 / EE tarafi yazar)
 GLOBAL uart_tx_free, proto_send_record, proto_send_end
 ; --- i2c.asm ---
 GLOBAL i2c_err, i2c_init, i2c_recover, i2c_start, i2c_restart, i2c_stop
@@ -41,8 +44,8 @@ RTC_RD          EQU 0xD1
 EE_WR           EQU 0xA0
 EE_RD           EQU 0xA1
 LOG_PERIOD      EQU 60          ; saniye (demo icin 10 yapilabilir)
-LOG_ADC_LO      EQU ADC_OK_MIN  ; 2-8 C limits, shared with the alarm logic
-LOG_ADC_HI      EQU ADC_OK_MAX  ; (config.inc: 64..79)
+LOG_ADC_LO      EQU ADC_OK_MIN  ; config.inc: ortak esik (64 -> ~2 C)
+LOG_ADC_HI      EQU ADC_OK_MAX  ; config.inc: ortak esik (79 -> ~8 C)
 DUMP_NEED       EQU 17          ; proto_send_record icin gereken bos TX byte
 CMD_EEDUMP_BIT  EQU 2           ; cmd_flags bit 2
 
@@ -79,6 +82,8 @@ log_cnt:    DS 1                ; saniye sayaci
 log_state:  DS 1                ; bit0 = gecmis aktarimi suruyor
 dump_h:     DS 1
 dump_l:     DS 1
+log_ev:     DS 1                ; simdiki olay bitleri (bit1=kapi, bit2=alarm)
+log_prev:   DS 1                ; onceki saniyedeki olay bitleri
 
 PSECT code
 
@@ -93,6 +98,7 @@ log_init:
 #endif
     clrf    log_cnt
     clrf    log_state
+    clrf    log_prev
     call    ee_read_ptr
     movf    i2c_err,f
     btfss   STATUS,B_Z
@@ -130,11 +136,28 @@ li_noee:
 ; log_second : her 1 s. LOG_PERIOD saniyede bir kayit yazar.
 ; =====================================================================
 log_second:
+    ; --- olay bitleri: bit1 = kapi acik, bit2 = alarm aktif ---
+    clrf    log_ev
+    movf    door_open,f
+    btfss   STATUS,B_Z
+    bsf     log_ev,1
+    movf    alarm_on,f
+    btfss   STATUS,B_Z
+    bsf     log_ev,2
+    movf    log_ev,w
+    xorwf   log_prev,w              ; Z=1 -> degisim yok
+    btfsc   STATUS,B_Z
+    goto    ls_tick
+    movf    log_ev,w                ; degisim var: periyodu bekleme, hemen yaz
+    movwf   log_prev
+    goto    ls_due
+ls_tick:
     incf    log_cnt,f
     movlw   LOG_PERIOD
     subwf   log_cnt,w
     btfss   STATUS,B_C                ; C=1 -> log_cnt >= LOG_PERIOD
     return
+ls_due:
     clrf    log_cnt
     btfsc   ee_ptr_h,7
     return                          ; EEPROM dolu
@@ -142,7 +165,8 @@ log_second:
     movf    i2c_err,f
     btfss   STATUS,B_Z
     goto    ls_fail
-    movlw   0xA0
+    movf    log_ev,w                ; FLAGS = 0xA0 | olay bitleri
+    iorlw   0xA0
     movwf   ee_flags
     movf    adc_value,w
     movwf   ee_adc

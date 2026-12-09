@@ -3,6 +3,8 @@ import threading
 import time
 from datetime import datetime, timedelta
 
+import protocol
+
 #taklitçi sınıf bu elimizde pic yok o yüzden böyle
 #bişey yaptık. Amaç arayüzü test etmek
 
@@ -45,7 +47,8 @@ class MockPIC:
         now = datetime.now()
         for i in range(10, 0, -1):
             t_str = (now - timedelta(minutes=i * 15)).strftime("%H:%M:%S")
-            fake_adc = random.choice([175, 185, 195, 205, 160, 215])
+            # ADC 66-78 ≈ 3-7.6 °C (normal), 62 ≈ 1.5 °C ve 82 ≈ 9.1 °C (ihlal örneği)
+            fake_adc = random.choice([66, 70, 73, 75, 78, 62, 82])
             self.on_line_received(f"$R:{t_str},{fake_adc}#\n")
             time.sleep(0.08)
         self.on_line_received("$END#\n")
@@ -66,8 +69,10 @@ class MockPIC:
             if random.random() < 0.08:
                 self.door = 1 - self.door
 
-            # 2°C (ADC ~64) ile 8°C (ADC ~80) dışı veya kapı açıksa alarm
-            if (self.adc < 64 or self.adc > 80 or self.door == 1) and not self.muted:
+            # 2-8 °C dışı (ADC 64-79 arası normal) veya kapı açıksa alarm
+            temp = protocol.adc_to_celsius(self.adc)
+            out_of_range = not (protocol.TEMP_MIN <= temp <= protocol.TEMP_MAX)
+            if (out_of_range or self.door == 1) and not self.muted:
                 self.alarm = 1
             else:
                 self.alarm = 0

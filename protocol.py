@@ -4,14 +4,23 @@ import math
 TEMP_MIN = 2.0
 TEMP_MAX = 8.0
 
+# Donanım (malzeme listesi): NTC 10K B3950 + 10 kΩ %1 sabit direnç.
+# Bağlantı: VDD -- NTC -- RA0(AN0) -- 10k -- GND  (sıcaklık artınca ADC artar)
+# PIC16F877A ADC'si 10 bit; sola dayalı (ADFM=0) okunup sadece ADRESH
+# gönderildiği için PC'ye 8 bit (0-255) değer geliyor.
+R_FIXED = 10000.0   # Ω, voltaj bölücüdeki sabit direnç
+NTC_R0 = 10000.0    # Ω, NTC'nin 25 °C'deki direnci
+NTC_B = 3950.0      # NTC B katsayısı
+NTC_T0 = 25.0 + 273.15
+
 # pic in adc si sıcaklığı bilmiyomuş. 
 # NTC voltaj bölücüden gelen gerilimi,
 # 0 ile 255 arasında 8-bitlik bir tam sayıya çeviriyoruz.
 def adc_to_celsius(adc_val: int) -> float:
     adc_val = max(1, min(254, adc_val))  
-    r_ntc = 10000.0 * (255.0 / adc_val - 1.0)  
-    steinhart = math.log(r_ntc / 10000.0) / 3950.0  
-    steinhart += 1.0 / (25.0 + 273.15)  
+    r_ntc = R_FIXED * (255.0 / adc_val - 1.0)
+    steinhart = math.log(r_ntc / NTC_R0) / NTC_B
+    steinhart += 1.0 / NTC_T0
     temp_c = (1.0 / steinhart) - 273.15  
     return round(temp_c, 1)
 

@@ -46,6 +46,21 @@ LOG_ADC_HI      EQU 80          ; ~8 C
 DUMP_NEED       EQU 17          ; proto_send_record icin gereken bos TX byte
 CMD_EEDUMP_BIT  EQU 2           ; cmd_flags bit 2
 
+; --- DS3231 saat ayari (BCD) ---
+; RTC_FORCE_SET = 1 iken log_init, acilista saati asagidaki degerlere YAZAR.
+; DIKKAT: saati ayarladiktan sonra mutlaka 0 yapip yeniden yukleyin,
+; yoksa her reset'te saat bu degerlere doner!
+; (Bu satirlarda #define sonuna yorum yazmayin.)
+#define RTC_FORCE_SET   0
+#define RTC_SET_YY      0x26
+#define RTC_SET_MO      0x12
+#define RTC_SET_DD      0x10
+#define RTC_SET_DOW     0x04
+#define RTC_SET_HH      0x14
+#define RTC_SET_MI      0x30
+#define RTC_SET_SS      0x00
+; RTC_SET_DOW: 1=Pazartesi ... 7=Pazar. Hepsi BCD: 14:30 icin HH=0x14, MI=0x30
+
 PSECT udata_bank0
 ee_ptr_h:   DS 1                ; sonraki yazma adresi
 ee_ptr_l:   DS 1
@@ -72,6 +87,10 @@ PSECT code
 ; =====================================================================
 log_init:
     call    i2c_init
+#if RTC_FORCE_SET
+    call    rtc_set                 ; saati bir kez ayarla (bayrak 1 iken)
+    call    i2c_recover             ; hata olduysa temizle, EEPROM okumasi yine denensin
+#endif
     clrf    log_cnt
     clrf    log_state
     call    ee_read_ptr
@@ -251,6 +270,40 @@ rtc_read:
     movwf   ee_mo
     call    i2c_read_nack           ; son byte: NACK
     movwf   ee_yy
+    call    i2c_stop
+    return
+
+; DS3231 saatini RTC_SET_* sabitlerine ayarlar (24 saat modu), sonra
+; durum yazmacindaki OSF (osilator durdu) bayragini temizler.
+; Yazmaclar: 00=sn 01=dk 02=saat 03=haftanin gunu 04=gun 05=ay 06=yil
+rtc_set:
+    call    i2c_start
+    movlw   RTC_WR
+    call    i2c_write
+    movlw   0x00                    ; saniye yazmacindan basla
+    call    i2c_write
+    movlw   RTC_SET_SS
+    call    i2c_write
+    movlw   RTC_SET_MI
+    call    i2c_write
+    movlw   RTC_SET_HH
+    call    i2c_write               ; bit6=0 -> 24 saat modu
+    movlw   RTC_SET_DOW
+    call    i2c_write
+    movlw   RTC_SET_DD
+    call    i2c_write
+    movlw   RTC_SET_MO
+    call    i2c_write
+    movlw   RTC_SET_YY
+    call    i2c_write
+    call    i2c_stop
+    call    i2c_start               ; durum yazmaci (0x0F) = 0 -> OSF temiz
+    movlw   RTC_WR
+    call    i2c_write
+    movlw   0x0F
+    call    i2c_write
+    movlw   0x00
+    call    i2c_write
     call    i2c_stop
     return
 

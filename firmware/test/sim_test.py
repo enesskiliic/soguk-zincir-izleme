@@ -40,8 +40,12 @@ import protocol  # noqa: E402
 TICK_CYCLES = 10_000          # 10 ms at Fcy = 1 MHz
 # TELEM_LEN / RECORD_LEN in config.inc must equal the real packet lengths
 _cfg = (PRJ / "config.inc").read_text()
-TELEM_LEN, RECORD_LEN = (int(re.search(rf"(?m)^{n}\s+EQU\s+(\d+)", _cfg).group(1))
-                         for n in ("TELEM_LEN", "RECORD_LEN"))
+_equ = lambda n: int(re.search(rf"(?m)^{n}\s+EQU\s+(\d+)", _cfg).group(1))
+TELEM_LEN, RECORD_LEN = _equ("TELEM_LEN"), _equ("RECORD_LEN")
+ADC_OK_MIN, ADC_OK_MAX = _equ("ADC_OK_MIN"), _equ("ADC_OK_MAX")
+ADC_CLR_MIN, ADC_CLR_MAX = _equ("ADC_CLR_MIN"), _equ("ADC_CLR_MAX")
+# config.inc has two DOOR_ALARM_SEC lines; the first is the PROTO_SELFTEST one
+DOOR_ALARM_SEC = _equ("DOOR_ALARM_SEC")
 CMD_FAN, CMD_MUTE, CMD_EEDUMP = 0x01, 0x02, 0x04
 F_RX_OVF, F_RX_ERR = 0x04, 0x08
 
@@ -141,7 +145,6 @@ wait 3000
 delete
 write /r 0x{sym['adc_value']:x} 0x8E
 write /r 0x{sym['door_open']:x} 0x01
-write /r 0x{sym['alarm_on']:x} 0x01
 continue
 wait 6000
 halt
@@ -165,9 +168,8 @@ quit
     check(set(fans) == {50, 75, 33}, "fan follows $F075 then $F033, invalid $F ignored")
     check(bool(fans) and fans == sorted(fans, key=[50, 75, 33].index),
           "fan values change in order 50 -> 75 -> 33")
-    check(len(telem) > 1 and all(t["adc"] == 142 and t["door"] == 1 and t["alarm"] == 1
-                                 for t in telem[1:]),
-          "telemetry reports adc_value/door_open/alarm_on written by other modules")
+    check(len(telem) > 1 and all(t["adc"] == 142 and t["door"] == 1 for t in telem[1:]),
+          "telemetry reports adc_value/door_open written by other modules")
     t_lines = [ln for ln in raw.splitlines(keepends=True) if ln.startswith("$T")]
     check(bool(t_lines) and all(len(ln) == TELEM_LEN for ln in t_lines),
           f"telemetry packets are exactly TELEM_LEN={TELEM_LEN} bytes incl. '\\n' "
@@ -185,9 +187,109 @@ quit
     flags = read_ram(log, sym["sys_flags"])
     if cmd is None or flags is None:
         print("  (could not read RAM from mdb output; tail follows)\n" + log[-1500:])
-    check(cmd == CMD_FAN | CMD_MUTE, f"cmd_flags = FAN|MUTE (EEDUMP consumed), got {cmd}")
+    check(cmd == CMD_FAN, f"cmd_flags = FAN only (MUTE and EEDUMP consumed), got {cmd}")
     check(flags is not None and flags & (F_RX_OVF | F_RX_ERR) == 0,
           f"no RX overflow/error flags, sys_flags = {flags}")
+
+
+# ---------------------------------------------------------------------------
+# test 3: alarm logic
+# ---------------------------------------------------------------------------
+# Each phase: (name, adc_value, door_open, send mute at phase start).
+# (adc, door) must be unique per phase: telemetry lines are matched to phases
+# by those two fields, so the result does not depend on simulator speed.
+ALARM_PHASES = [
+    ("normal 70",                    70, 0, False),
+    ("too warm 80 (8.4 C)",          80, 0, False),
+    ("79: still on (hysteresis)",    79, 0, False),
+    ("78: back inside, off",         78, 0, False),
+    ("too cold 63",                  63, 0, False),
+    ("62 + mute",                    62, 0, True),
+    ("65: latched but muted",        65, 0, False),
+    ("72: clear, mute cancelled",    72, 0, False),
+    ("door open: delayed alarm",     72, 1, False),
+    ("door still open + mute",       73, 1, True),
+    ("door closed",                  74, 0, False),
+    ("mute with no alarm, then door", 74, 1, True),
+]
+
+
+def alarm_model(lines, phase_of):
+    """Reference model of alarm.asm. lines: telemetry dicts in order.
+    Returns the expected A value for each line."""
+    latched = muted = cond = False
+    secs, prev_phase, expected = 0, None, []
+    for t in lines:
+        ph = phase_of.get((t["adc"], t["door"]))
+        if ph is not None and ph != prev_phase and ALARM_PHASES[ph][3] and cond:
+            muted = True                  # mute is handled before the next second
+        prev_phase = ph
+        adc = t["adc"]
+        if not latched and (adc < ADC_OK_MIN or adc > ADC_OK_MAX):
+            latched = True
+        elif latched and ADC_CLR_MIN <= adc <= ADC_CLR_MAX:
+            latched = False
+        secs = min(secs + 1, 255) if t["door"] else 0
+        cond = latched or secs >= DOOR_ALARM_SEC
+        if not cond:
+            muted = False
+        expected.append(int(cond and not muted))
+    return expected
+
+
+def test_alarm(out: Path, sym: dict):
+    print(f"\n[3] Alarm logic (limits {ADC_OK_MIN}..{ADC_OK_MAX}, clear "
+          f"{ADC_CLR_MIN}..{ADC_CLR_MAX}, door delay {DOOR_ALARM_SEC} s in test build)")
+    uart_out = out / "uart_alarm.txt"
+    if uart_out.exists():
+        uart_out.unlink()
+    fwd = lambda p: str(p).replace("\\", "/")
+    steps = []
+    for _, adc, door, mute in ALARM_PHASES:
+        # stop at the top of the main loop, so a phase never changes between
+        # alarm_second and the telemetry it produces
+        steps += ["halt", f"break *0x{sym['main_loop']:x}", "continue", "wait 2000",
+                  "delete", f"write /r 0x{sym['adc_value']:x} 0x{adc:02X}",
+                  f"write /r 0x{sym['door_open']:x} 0x{door:02X}"]
+        if mute:   # same as the parser receiving $M# (CMD_FAN stays set: no PWM module)
+            steps.append(f"write /r 0x{sym['cmd_flags']:x} 0x{CMD_FAN | CMD_MUTE:02X}")
+        steps += ["continue", "wait 3500"]
+    steps = "\n".join(steps)
+    script = f"""device PIC16F877A
+set uart1io.uartioenabled true
+set uart1io.output file
+set uart1io.outputfile {fwd(uart_out)}
+hwtool sim
+program "{sym['hex']}"
+run
+wait 1500
+{steps}
+halt
+x /r1xb 0x{sym['cmd_flags']:x}
+quit
+"""
+    log = run_mdb(out, script)
+    raw = uart_out.read_bytes().decode("ascii", "replace") if uart_out.exists() else ""
+    telem = [p for p in map(protocol.parse_line, raw.splitlines())
+             if p and p["type"] == "telemetry"]
+    phase_of = {(adc, door): i for i, (_, adc, door, _) in enumerate(ALARM_PHASES)}
+    expected = alarm_model(telem, phase_of)
+
+    for i, (name, adc, door, _) in enumerate(ALARM_PHASES):
+        got = [t["alarm"] for t in telem if (t["adc"], t["door"]) == (adc, door)]
+        want = [e for t, e in zip(telem, expected) if (t["adc"], t["door"]) == (adc, door)]
+        check(len(got) >= DOOR_ALARM_SEC + 1 and got == want,
+              f"{name:31s} A = {''.join(map(str, got)) or '-'}"
+              + ("" if got == want else f"  (expected {''.join(map(str, want))})"))
+    # spot checks on the model itself, so a wrong model can't hide a bug
+    a = lambda i: [e for t, e in zip(telem, expected)
+                   if (t["adc"], t["door"]) == ALARM_PHASES[i][1:3]]
+    check(a(1)[-1:] == [1] and a(2)[-1:] == [1] and a(3)[-1:] == [0]
+          and a(6)[-1:] == [0] and a(8)[:1] == [0] and a(8)[-1:] == [1]
+          and a(9)[-1:] == [0] and a(11)[-1:] == [1],
+          "expected pattern: limits, hysteresis, mute, door delay, mute ignored w/o alarm")
+    cmd = read_ram(log, sym["cmd_flags"])
+    check(cmd is not None and not cmd & CMD_MUTE, f"CMD_MUTE consumed by alarm_mute (cmd_flags = {cmd})")
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +324,7 @@ def main():
         sym = build(out)
         test_packets(out, sym)
         test_tick(out, sym)
+        test_alarm(out, sym)
     print(f"\n{'ALL TESTS PASSED' if not failures else f'{len(failures)} FAILED'}")
     sys.exit(1 if failures else 0)
 

@@ -11,6 +11,8 @@ DFP `PIC16Fxxx_DFP 1.8.167`, 4 MHz XT crystal.
 | `main.asm` | Bil-1 | Vectors, ISR (context save), shared state, init, main loop |
 | `uart.asm` | Bil-1 | USART 9600 8N1, interrupt-driven RX and TX ring buffers |
 | `protocol.asm` | Bil-1 | Packet parser (`$F`, `$M`, `$E`) and packet output (`$T`, `$R`, `$END`) |
+| `alarm.asm` | Bil-1 | Alarm decision: temperature limits with hysteresis, door delay, mute |
+| `i2c.asm`, `log.asm` | Bil-3 | MSSP I2C, DS3231 + 24LC256 logging, history dump |
 | `../test/sim_test.py` | Bil-1 | Simulator tests (see below) |
 
 Packet format: [`docs/packet_protocol.md`](../docs/packet_protocol.md).
@@ -23,14 +25,16 @@ Shared variables are in bank 0 and declared in `main.asm`. Use `GLOBAL name` to 
 |---|---|---|
 | `adc_value` | ADC module: 8-bit NTC reading (ADRESH, left-justified) | telemetry |
 | `door_open` | GPIO module: 0 closed / 1 open | telemetry, alarm logic |
-| `alarm_on` | alarm logic: 0 / 1 | telemetry, LED/buzzer |
+| `alarm_on` | `alarm.asm`: 1 = sounding (problem and not muted) | telemetry `A:`, **buzzer** |
+| `alarm_cond` | `alarm.asm`: 1 = problem exists, also while muted | **red LED** on, green LED off |
 | `fan_pct` | `$F` command (0–100 %) | PWM module, telemetry |
 | `cmd_flags` | packet parser | owner of each bit clears it after acting |
 
 `cmd_flags` bits (see `config.inc`):
 
 - `CMD_FAN`: the PWM module applies `fan_pct`. Also set once at reset (default 50 %).
-- `CMD_MUTE`: the alarm logic silences the buzzer. The mute button should do the same.
+- `CMD_MUTE`: `alarm_mute` silences the current alarm and clears the bit. The GPIO module
+  sets `CMD_MUTE` when the (debounced) mute button is pressed.
 - `CMD_EEDUMP`: the EEPROM module sends the history:
   1. Fill `rec_hh`, `rec_mm`, `rec_ss` (BCD from the DS3231) and `rec_adc`, then `call proto_send_record`.
   2. Send **one record per main-loop pass**, only when `uart_tx_free` returns W ≥ `RECORD_LEN`.
@@ -53,6 +57,19 @@ and command sections.
    the main loop.
 7. No software delay loops in the main loop. Use the 10 ms tick (`F_TICK`) or 1 s (`F_SEC`).
 8. In a macro argument, write a comma as `2Ch` (`PUTC ','` does not assemble).
+
+## Alarm logic (`alarm.asm`)
+
+- Temperature alarm: starts outside `ADC_OK_MIN..ADC_OK_MAX` (64..79 = 2–8 °C), ends only
+  inside `ADC_CLR_MIN..ADC_CLR_MAX` (66..78 = 2.7–7.6 °C), so it does not flicker at a limit.
+  A broken NTC (ADC 0 or 255) is out of range, so it raises the alarm too.
+- Door alarm: the door must be open `DOOR_ALARM_SEC` seconds (30 s; 3 s in the test build).
+- Mute (`$M#` or button): `alarm_on` goes to 0 at once, `alarm_cond` stays 1 (LED stays on).
+  The mute ends when the problem is gone, so the next problem sounds again. A mute while
+  there is no problem does nothing. This is the same behaviour as the GUI's `mock_pic.py`.
+- Evaluated once per second, after the ADC sample and before logging and telemetry.
+- GPIO module (EE): drive the buzzer from `alarm_on`, red LED from `alarm_cond`, green LED
+  from `NOT alarm_cond`. Fan speed is not changed by the alarm; it follows `$F` only.
 
 ## Contract for the EEPROM/RTC module (Bil-3)
 
@@ -77,9 +94,9 @@ each returns with bank 0 selected):
 Implemented in `i2c.asm` + `log.asm` and called from `main.asm` (the test build keeps
 its two fixed `$E#` records instead of `log_dump_step`, because the simulator has no
 I2C devices). Temperature limits are shared in `config.inc` as `ADC_OK_MIN`/`ADC_OK_MAX`
-(64..79 = 2–8 °C); the alarm logic must use the same constants.
+(64..79 = 2–8 °C), used by both `alarm.asm` and `log.asm`.
 
-Memory after integration: 826 of 8192 words (all in page 0, no `PAGESEL` needed);
+Memory after integration: 953 of 8192 words (all in page 0, no `PAGESEL` needed);
 bank 0 has 16 bytes left, so new modules should put their variables in bank 1.
 
 **Record storage** (inside the EEPROM; Bil-3's choice, suggested):
@@ -117,5 +134,7 @@ checked with the GUI's own `protocol.parse_line`. It checks:
 - `$R`/`$END` (the test build answers `$E` with two fixed records; the normal build does not)
 - `cmd_flags`, and that there are no RX overflow/framing errors
 - Timer1: 10 consecutive ticks are exactly 10,000 cycles (10.000 ms), so there is no drift
+- Alarm logic: 12 phases of temperature/door/mute values, every second's `A:` compared
+  with a Python model (limits, hysteresis, mute, door delay; 3 s in the test build)
 
 Last result: **all checks pass**. RD0 toggles every tick as a heartbeat (pin is tentative).

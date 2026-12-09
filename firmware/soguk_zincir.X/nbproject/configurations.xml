@@ -23,6 +23,7 @@
       <itemPath>uart.asm</itemPath>
       <itemPath>i2c.asm</itemPath>
       <itemPath>log.asm</itemPath>
+      <itemPath>alarm.asm</itemPath>
     </logicalFolder>
   </logicalFolder>
   <sourceRootList>

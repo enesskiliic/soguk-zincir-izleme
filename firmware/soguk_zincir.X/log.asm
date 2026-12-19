@@ -18,7 +18,7 @@
 ;   Dolunca (0x8000) yazma durur.
 ; =====================================================================
 
-PROCESSOR 16F877A
+PROCESSOR 16F877
 #include <xc.inc>
 #include "config.inc"
 PSECT udata_bank0,global,class=BANK0,space=1,delta=1,noexec

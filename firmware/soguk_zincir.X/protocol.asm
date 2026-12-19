@@ -21,7 +21,7 @@
 ;   proto_send_telemetry, proto_send_record, proto_send_end
 ; =============================================================================
 
-        PROCESSOR 16F877A
+        PROCESSOR 16F877
 #include <xc.inc>
 #include "config.inc"
 

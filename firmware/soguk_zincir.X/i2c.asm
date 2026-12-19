@@ -16,7 +16,7 @@
 ;     i2c_recover    modulu sifirlar, i2c_err temizler
 ; =====================================================================
 
-PROCESSOR 16F877A
+PROCESSOR 16F877
 #include <xc.inc>
 #include "config.inc"
 PSECT udata_bank0,global,class=BANK0,space=1,delta=1,noexec

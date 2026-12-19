@@ -22,7 +22,7 @@
 ;   alarm_mute    when cmd_flags.CMD_MUTE is set (clears the flag)
 ; =============================================================================
 
-        PROCESSOR 16F877A
+        PROCESSOR 16F877
         #include <xc.inc>
         #include "config.inc"
 

@@ -16,7 +16,7 @@
 ;   uart_tx_free  : W = number of bytes that fit in tx_buf right now
 ; =============================================================================
 
-        PROCESSOR 16F877A
+        PROCESSOR 16F877
 #include <xc.inc>
 #include "config.inc"
 

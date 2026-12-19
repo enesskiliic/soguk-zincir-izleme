@@ -18,7 +18,7 @@
 ;   io_apply_fan   when cmd_flags.CMD_FAN is set (clears the flag)
 ; =============================================================================
 
-        PROCESSOR 16F877A
+        PROCESSOR 16F877
         #include <xc.inc>
         #include "config.inc"
 
@@ -58,6 +58,7 @@ io_init:
         bcf     BANKMASK(TRISD), BUZZER_BIT
         bsf     BANKMASK(TRISB), DOOR_BIT
         bsf     BANKMASK(TRISB), MUTE_BTN_BIT
+	bcf BANKMASK(TRISB), 3
         bcf     BANKMASK(OPTION_REG), 7 ; RBPU = 0: PORTB internal pull-ups on
         bsf     BANKMASK(TRISA), 0      ; RA0 input
         movlw   0Eh                     ; ADFM = 0 (left), AN0 analog, rest digital

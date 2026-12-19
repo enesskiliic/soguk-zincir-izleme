@@ -38,9 +38,9 @@ class ColdChainApp(ctk.CTk):
 
         ctk.CTkButton(top_bar, text="Yenile", width=70, command=self._refresh_ports).pack(side="left", padx=4)
 
-        # 4 MHz kristalle 115200 baud üretilemez (%8.5 hata); 9600 = SPBRG 25, BRGH 1
-        self.baud_menu = ctk.CTkOptionMenu(top_bar, values=["9600", "19200"], width=100)
-        self.baud_menu.set("9600")
+        # Bağlı PIC 38400 baud kullanıyor. 4 MHz kartlar için 9600 seçilebilir.
+        self.baud_menu = ctk.CTkOptionMenu(top_bar, values=["9600", "19200", "38400"], width=100)
+        self.baud_menu.set("38400")
         self.baud_menu.pack(side="left", padx=6)
 
         self.mock_switch = ctk.CTkSwitch(top_bar, text="Simülasyon Modu (Mock)")

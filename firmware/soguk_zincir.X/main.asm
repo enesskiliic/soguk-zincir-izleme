@@ -11,7 +11,7 @@
 ; Additional options):   -Wl,-presetVec=0h,-pintVec=04h
 ; =============================================================================
 
-        PROCESSOR 16F877A
+        PROCESSOR 16F877
 #include <xc.inc>
 #include "config.inc"
 
@@ -20,7 +20,7 @@
         CONFIG WDTE = OFF       ; watchdog off
         CONFIG PWRTE = ON       ; power-up timer on
         CONFIG BOREN = ON       ; brown-out reset on
-        CONFIG LVP = OFF        ; RB3 is normal I/O (needed for HV programming)
+        CONFIG LVP = ON        ; RB3 is normal I/O (needed for HV programming)
         CONFIG CPD = OFF
         CONFIG WRT = OFF
         CONFIG CP = OFF

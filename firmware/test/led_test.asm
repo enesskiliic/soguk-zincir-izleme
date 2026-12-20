@@ -1,7 +1,7 @@
-; Tum portlarin tum pinlerini ~0.5 sn aralikla yakip sondurur (kart/devre testi)
-PROCESSOR 16F877A
+; Kart/devre testi: RB3/PGM disinda portlar ~0.59 sn aralikla degisir.
+PROCESSOR 16F877
 #include <xc.inc>
-CONFIG FOSC = XT, WDTE = OFF, PWRTE = ON, BOREN = ON, LVP = OFF, CPD = OFF, WRT = OFF, CP = OFF
+CONFIG FOSC = HS, WDTE = OFF, PWRTE = ON, BOREN = ON, LVP = ON, CPD = OFF, WRT = OFF, CP = OFF
 
 PSECT udata_bank0
 d1:     DS 1
@@ -25,7 +25,9 @@ resetVec:
 loop:
         movf    pat, w
         movwf   PORTA
+        andlw   0xF7            ; RB3/PGM her zaman dusuk
         movwf   PORTB
+        movf    pat, w
         movwf   PORTC
         movwf   PORTD
         movwf   PORTE
@@ -33,8 +35,8 @@ loop:
         comf    pat, f
         goto    loop
 
-delay:                          ; ~0.59 s @ 4 MHz
-        movlw   3
+delay:                          ; ~0.59 s @ 16 MHz
+        movlw   12
         movwf   d3
 dl3:    clrf    d2
 dl2:    clrf    d1
@@ -45,3 +47,5 @@ dl1:    decfsz  d1, f
         decfsz  d3, f
         goto    dl3
         return
+
+        END     resetVec

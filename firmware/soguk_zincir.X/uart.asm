@@ -1,5 +1,5 @@
 ; =============================================================================
-; uart.asm - Hardware USART driver (RC6/TX, RC7/RX), 9600 8N1 @ 4 MHz
+; uart.asm - Hardware USART driver (RC6/TX, RC7/RX), 9600 8N1 @ 16 MHz
 ; Owner   : Bil-1
 ;
 ; RX : interrupt driven. The ISR in main.asm pushes bytes into rx_buf,

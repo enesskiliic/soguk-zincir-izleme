@@ -1,6 +1,6 @@
 ; =============================================================================
 ; io.asm - On-board I/O: NTC ADC, fan PWM, door switch, mute button,
-;          LEDs and buzzer (Cold Chain Monitor, PIC16F877A, PIC-AS)
+;          LEDs and buzzer (Cold Chain Monitor, PIC16F877, PIC-AS)
 ; Owner   : Bil-1 (pins in config.inc, wiring in firmware/README.md)
 ;
 ;   RA0/AN0  NTC divider          -> adc_value (8-bit, ADRESH), once per second
@@ -58,24 +58,24 @@ io_init:
         bcf     BANKMASK(TRISD), BUZZER_BIT
         bsf     BANKMASK(TRISB), DOOR_BIT
         bsf     BANKMASK(TRISB), MUTE_BTN_BIT
-	bcf BANKMASK(TRISB), 3
+        bcf     BANKMASK(TRISB), 3      ; prevent a weak pull-up on RB3/PGM (LVP)
         bcf     BANKMASK(OPTION_REG), 7 ; RBPU = 0: PORTB internal pull-ups on
         bsf     BANKMASK(TRISA), 0      ; RA0 input
         movlw   0Eh                     ; ADFM = 0 (left), AN0 analog, rest digital
         movwf   BANKMASK(ADCON1)
         bcf     BANKMASK(TRISC), 2      ; RC2 = CCP1 output (only this bit)
-        movlw   99                      ; PWM period = (99+1) x 1 us = 10 kHz
+        movlw   99                      ; 100 counts x 1 us (1:4) = 10 kHz
         movwf   BANKMASK(PR2)
         clrf    BANKMASK(door_cnt)
         clrf    BANKMASK(btn_cnt)
         clrf    BANKMASK(btn_down)
 
         BANKSEL ADCON0                  ; ---- bank 0 ----
-        movlw   41h                     ; Fosc/8 (Tad 2 us), channel AN0, ADON
+        movlw   81h                     ; Fosc/32 (Tad 2 us), channel AN0, ADON
         movwf   ADCON0
         movlw   0Ch                     ; CCP1 = PWM mode
         movwf   CCP1CON
-        movlw   04h                     ; Timer2 on, prescaler 1:1
+        movlw   05h                     ; Timer2 on, prescaler 1:4
         movwf   T2CON
         return
 

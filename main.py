@@ -38,9 +38,9 @@ class ColdChainApp(ctk.CTk):
 
         ctk.CTkButton(top_bar, text="Yenile", width=70, command=self._refresh_ports).pack(side="left", padx=4)
 
-        # Bağlı PIC 38400 baud kullanıyor. 4 MHz kartlar için 9600 seçilebilir.
+        # 16 MHz firmware 9600 baud kullanır.
         self.baud_menu = ctk.CTkOptionMenu(top_bar, values=["9600", "19200", "38400"], width=100)
-        self.baud_menu.set("38400")
+        self.baud_menu.set("9600")
         self.baud_menu.pack(side="left", padx=6)
 
         self.mock_switch = ctk.CTkSwitch(top_bar, text="Simülasyon Modu (Mock)")
@@ -136,7 +136,6 @@ class ColdChainApp(ctk.CTk):
         self.ax.tick_params(colors="white")
         self.ax.axhline(protocol.TEMP_MIN, color="#e74c3c", linestyle="--", linewidth=1, label="Alt Limit (2°C)")
         self.ax.axhline(protocol.TEMP_MAX, color="#e74c3c", linestyle="--", linewidth=1, label="Üst Limit (8°C)")
-        self.ax.set_ylim(-2, 14)
         self.ax.grid(True, alpha=0.2)
 
     def _refresh_ports(self):
@@ -207,10 +206,11 @@ class ColdChainApp(ctk.CTk):
                 text="AÇIK" if data["door"] else "KAPALI",
                 text_color="#e67e22" if data["door"] else "#2ecc71"
             )
-            self.lbl_alarm.configure(
-                text="ALARM AKTİF!" if data["alarm"] else "NORMAL",
-                text_color="#e74c3c" if data["alarm"] else "#2ecc71"
-            )
+            if data["alarm_condition"]:
+                alarm_text = "ALARM AKTİF!" if data["alarm"] else "ALARM SUSTURULDU"
+                self.lbl_alarm.configure(text=alarm_text, text_color="#e74c3c")
+            else:
+                self.lbl_alarm.configure(text="NORMAL", text_color="#2ecc71")
             self.lbl_fan.configure(text=f"{data['fan']} %")
 
             self.temp_history.append(temp)

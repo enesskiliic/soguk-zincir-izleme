@@ -6,7 +6,7 @@
 ; All packets are ASCII: '$' body '#' '\n'
 ;
 ; PIC -> PC
-;   $T:aaa,D:d,A:a,F:fff#\n   telemetry, every 1 s     proto_send_telemetry
+;   $T:aaa,D:d,A:a,F:fff,C:c#\n  telemetry, every 1 s  proto_send_telemetry
 ;   $R:HH:MM:SS,aaa#\n        one EEPROM record        proto_send_record
 ;   $END#\n                   end of EEPROM dump       proto_send_end
 ; PC -> PIC
@@ -28,7 +28,7 @@
         PSECT udata_bank0,global,class=BANK0,space=1,delta=1,noexec
         PSECT code,global,class=CODE,delta=2
 
-        GLOBAL adc_value, door_open, alarm_on, fan_pct, cmd_flags
+        GLOBAL adc_value, door_open, alarm_on, alarm_cond, fan_pct, cmd_flags
         GLOBAL uart_putc, uart_tx_free
         GLOBAL proto_init, proto_rx_byte
         GLOBAL proto_send_telemetry, proto_send_record, proto_send_end
@@ -286,7 +286,7 @@ pd3_bad:
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
-; proto_send_telemetry - "$T:aaa,D:d,A:a,F:fff#\n" (TELEM_LEN bytes)
+; proto_send_telemetry - "$T:aaa,D:d,A:a,F:fff,C:c#\n" (TELEM_LEN bytes)
 ; Skips this second instead of blocking if tx_buf has no room for a full
 ; packet (only possible while an EEPROM dump is filling the buffer).
 ; -----------------------------------------------------------------------------
@@ -316,6 +316,11 @@ proto_send_telemetry:
         PUTC    ':'
         movf    fan_pct, w
         call    put_dec3
+        PUTC    2Ch
+        PUTC    'C'
+        PUTC    ':'
+        movf    alarm_cond, w
+        call    put_bit
         PUTC    '#'
         PUTC    0Ah
         return

@@ -1,6 +1,6 @@
 ; =====================================================================
 ; log.asm  --  DS3231 RTC + 24LC256 EEPROM olay kaydi ve gecmis aktarimi
-; Bil-3. PIC16F877A, 4 MHz, PIC-AS. i2c.asm ile birlikte derlenir.
+; Bil-3. PIC16F877, 16 MHz, PIC-AS. i2c.asm ile birlikte derlenir.
 ;
 ; Bil-1'in main.asm'deki hook'lari:
 ;   log_init       : sys_init icinde, uart_init'ten sonra

@@ -1,5 +1,5 @@
 ; =============================================================================
-; config.inc - Project-wide constants (Cold Chain Monitor, PIC16F877A)
+; config.inc - Project-wide constants (Cold Chain Monitor, PIC16F877)
 ; Included by every .asm file. Change clock/baud/pins here only.
 ; =============================================================================
 
@@ -7,14 +7,14 @@
 #define CONFIG_INC
 
 ; ---- Clock ------------------------------------------------------------------
-; 4 MHz crystal -> Fcy = Fosc/4 = 1 MHz -> 1 instruction cycle = 1 us
-FOSC_HZ         EQU 4000000
+; 16 MHz crystal -> Fcy = Fosc/4 = 4 MHz -> 1 instruction cycle = 250 ns
+FOSC_HZ         EQU 16000000
 
 ; ---- Timer1 : 10 ms system tick -------------------------------------------
-; Prescaler 1:1, internal clock -> 1 count = 1 us -> 10 ms = 10000 counts.
+; Prescaler 1:1, internal clock -> 10 ms = 40000 counts.
 ; The ISR stops Timer1 for TMR1_STOP_CYCLES cycles while it ADDS the preload
 ; to the running counter (this keeps interrupt latency from drifting the tick).
-TICK_COUNTS        EQU 10000
+TICK_COUNTS        EQU FOSC_HZ / 400
 TMR1_STOP_CYCLES   EQU 7
 TMR1_RELOAD        EQU 65536 - TICK_COUNTS + TMR1_STOP_CYCLES
 
@@ -22,9 +22,10 @@ TMR1_RELOAD        EQU 65536 - TICK_COUNTS + TMR1_STOP_CYCLES
 TICKS_PER_SEC   EQU 100
 
 ; ---- UART : 9600 baud, 8N1 ------------------------------------------------
-; BRGH = 1 : SPBRG = Fosc / (16 * baud) - 1 = 4e6 / 153600 - 1 = 25.04 -> 25
-; Actual baud = 4e6 / (16 * 26) = 9615 (+0.16 % error)
-UART_SPBRG      EQU 25
+; BRGH = 1: SPBRG = Fosc / (16 * baud) - 1 = 103 for 9600.
+; Actual baud = 9615 (+0.16 % error).
+UART_SPBRG      EQU (FOSC_HZ / (16 * 9600)) - 1
+I2C_SSPADD      EQU (FOSC_HZ / (4 * 100000)) - 1
 
 ; Ring buffer sizes (must be powers of 2). One slot is always kept empty,
 ; so a buffer holds SIZE-1 bytes.
@@ -35,31 +36,17 @@ TX_BUF_MASK     EQU TX_BUF_SIZE - 1
 
 ; ---- Packet protocol (see docs/packet_protocol.md) ------------------------
 PK_MAX_LEN      EQU 13          ; max chars between '$' and '#' ($SYYMMDDhhmmss#)
-TELEM_LEN       EQU 22          ; "$T:aaa,D:d,A:a,F:fff#\n"
+TELEM_LEN       EQU 26          ; "$T:aaa,D:d,A:a,F:fff,C:c#\n"
 RECORD_LEN      EQU 17          ; "$R:HH:MM:SS,aaa#\n"
 FAN_MAX_PCT     EQU 100
 FAN_DEFAULT_PCT EQU 50          ; fan duty after reset until PC sends $F
 
-; ---- Temperature limits as 8-bit ADC values (shared by alarm logic + log) --
+; ---- Temperature limits as 8-bit ADC values --------------------------------
 ; NTC 10k B3950 high side, 10k low side, ADRESH. Matches protocol.py's
 ; adc_to_celsius(): 64 -> 2.3 C, 79 -> 8.0 C, 80 -> 8.4 C. 2-8 C = 64..79.
 ; Out of range when adc_value < ADC_OK_MIN or adc_value > ADC_OK_MAX.
 ADC_OK_MIN      EQU 64
 ADC_OK_MAX      EQU 79
-; Hysteresis: a temperature alarm ends only when the reading is back inside
-; ADC_CLR_MIN..ADC_CLR_MAX (66 -> 2.7 C, 78 -> 7.6 C), same as mock_pic.py.
-; Stops the alarm from toggling while the reading sits on a limit.
-ADC_CLR_MIN     EQU 66
-ADC_CLR_MAX     EQU 78
-
-; ---- Door alarm delay -----------------------------------------------------
-; The door must stay open this many seconds before it raises the alarm
-; (normal loading/unloading should not sound the buzzer). Max 254.
-#ifdef PROTO_SELFTEST
-DOOR_ALARM_SEC  EQU 3           ; short, so sim_test.py runs quickly
-#else
-DOOR_ALARM_SEC  EQU 30
-#endif
 
 ; ---- flags (bits of the 'sys_flags' byte in common RAM) --------------------
 F_TICK          EQU 0           ; set every 10 ms by the Timer1 ISR

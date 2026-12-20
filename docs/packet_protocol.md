@@ -8,9 +8,9 @@ other by `firmware/test/sim_test.py`.
 
 | Setting | Value |
 |---|---|
-| Interface | PIC16F877A hardware USART (RC6 = TX, RC7 = RX) → USB-UART (5 V) |
+| Interface | PIC16F877 hardware USART (RC6 = TX, RC7 = RX) → USB-UART (5 V) |
 | Format | 9600 baud, 8 data bits, no parity, 1 stop bit (8N1), no flow control |
-| Baud error | SPBRG = 25, BRGH = 1 @ 4 MHz → 9615 baud (+0.16 %) |
+| Baud error | SPBRG = 103, BRGH = 1 @ 16 MHz → 9615 baud (+0.16 %) |
 
 ## Framing
 
@@ -26,7 +26,7 @@ Every packet is ASCII: `'$'` + body + `'#'` + `'\n'`.
 
 | Packet | Example | Length | When |
 |---|---|---|---|
-| Telemetry | `$T:142,D:0,A:1,F:080#\n` | 22 B | every 1 s (Timer1, 100 × 10 ms) |
+| Telemetry | `$T:142,D:0,A:1,F:080,C:1#\n` | 26 B | every 1 s (Timer1, 100 × 10 ms) |
 | History record | `$R:12:34:56,142#\n` | 17 B | after `$E#`, one per logged sample |
 | History end | `$END#\n` | 6 B | after the last record |
 
@@ -36,8 +36,11 @@ Telemetry fields:
 |---|---|---|---|
 | `T:aaa` | 000–255 | NTC voltage, 8-bit ADC (ADRESH, left-justified); PC converts to °C | `adc_value` (ADC module) |
 | `D:d` | 0/1 | door: 0 = closed, 1 = open | `door_open` (GPIO module) |
-| `A:a` | 0/1 | alarm sounding: 1 = temperature outside 2–8 °C or door open ≥ 30 s, and not muted; 0 after `$M#` until the problem clears | `alarm_on` (`alarm.asm`) |
+| `A:a` | 0/1 | buzzer enabled: 1 when an alarm condition is active and unmuted | `alarm_on` (`alarm.asm`) |
 | `F:fff` | 000–100 | fan PWM duty in % | `fan_pct` (set by `$F`, read by PWM module) |
+| `C:c` | 0/1 | active alarm condition: temperature outside 2–8 °C or door open, including while muted | `alarm_cond` (`alarm.asm`) |
+
+The GUI uses `A:` for the alarm indicator when an older firmware omits `C:`.
 
 Record fields: `HH:MM:SS` from the DS3231 (BCD, 24 h) and the 8-bit ADC value at that time.
 
@@ -54,7 +57,7 @@ The PC may end commands with `\n` or `\r\n`; both are ignored.
 
 ## Timing
 
-- Telemetry is 22 bytes ≈ 23 ms on the wire at 9600 baud. Transmission is interrupt driven
+- Telemetry is 26 bytes ≈ 27 ms on the wire at 9600 baud. Transmission is interrupt driven
   (32-byte TX ring buffer), so the main loop never waits for the UART.
 - If the TX buffer has no room for a whole telemetry packet (only while a history dump is
   running), that second's telemetry is skipped instead of blocking.

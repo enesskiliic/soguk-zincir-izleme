@@ -1,5 +1,5 @@
 ; =====================================================================
-; i2c.asm  --  MSSP I2C master (100 kHz @ 4 MHz), PIC16F877A, PIC-AS
+; i2c.asm  --  MSSP I2C master (100 kHz @ 16 MHz), PIC16F877, PIC-AS
 ; Bil-3 (EEPROM / RTC modulu)
 ;
 ; * Her rutin BANK 0 secili iken doner.
@@ -53,8 +53,8 @@ i2c_init:
     banksel(TRISC)
     bsf     BANKMASK(TRISC),3       ; RC3 = SCL (giris)
     bsf     BANKMASK(TRISC),4       ; RC4 = SDA (giris)  -- RC6/RC7'ye dokunma
-    movlw   9
-    movwf   BANKMASK(SSPADD)        ; 4 MHz / (4*(9+1)) = 100 kHz
+    movlw   I2C_SSPADD
+    movwf   BANKMASK(SSPADD)
     movlw   0x80
     movwf   BANKMASK(SSPSTAT)       ; SMP=1: standart hiz (100 kHz)
     clrf    BANKMASK(SSPCON2)
@@ -77,7 +77,7 @@ i2c_recover:
 ; ---------------------------------------------------------------------
 ; SSPIF'i zaman asimiyla bekler. Zaman asiminda i2c_err=1.
 ; Basarida SSPIF temizlenmis olarak doner. Bank 0 ile doner.
-; 256 tur * ~5 cevrim = ~1.3 ms (bir byte 100 kHz'de ~90 us surer)
+; 256 tur * ~5 cevrim = ~320 us (bir byte 100 kHz'de ~90 us surer)
 i2c_wait:
     banksel(PIR1)
     clrf    i2c_to

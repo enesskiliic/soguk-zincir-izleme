@@ -6,7 +6,7 @@ TEMP_MAX = 8.0
 
 # Donanım (malzeme listesi): NTC 10K B3950 + 10 kΩ %1 sabit direnç.
 # Bağlantı: VDD -- NTC -- RA0(AN0) -- 10k -- GND  (sıcaklık artınca ADC artar)
-# PIC16F877A ADC'si 10 bit; sola dayalı (ADFM=0) okunup sadece ADRESH
+# PIC16F877 ADC'si 10 bit; sola dayalı (ADFM=0) okunup sadece ADRESH
 # gönderildiği için PC'ye 8 bit (0-255) değer geliyor.
 R_FIXED = 10000.0   # Ω, voltaj bölücüdeki sabit direnç
 NTC_R0 = 10000.0    # Ω, NTC'nin 25 °C'deki direnci
@@ -54,17 +54,19 @@ def parse_line(raw_line: str) -> dict | None:
             return None
 
     if body.startswith("T:"):
-        # Örnek: T:142,D:0,A:1,F:080
+        # Örnek: T:142,D:0,A:1,F:080,C:1
         try:
             parts = dict(item.split(":") for item in body.split(","))
             adc_val = int(parts["T"])
             temp_c = adc_to_celsius(adc_val)
+            alarm = int(parts["A"])
             return {
                 "type": "telemetry",
                 "adc": adc_val,
                 "temp": temp_c,
                 "door": int(parts["D"]),   # 0: Kapalı, 1: Açık
-                "alarm": int(parts["A"]),  # 0: Yok, 1: Aktif
+                "alarm": alarm,            # 1: Buzzer etkin
+                "alarm_condition": int(parts.get("C", alarm)),  # Eski firmware yalnızca A gönderir
                 "fan": int(parts["F"]),    # 0-100 PWM %
             }
         except (ValueError, KeyError):

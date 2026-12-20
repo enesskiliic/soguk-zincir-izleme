@@ -1,6 +1,6 @@
 ; =============================================================================
 ; main.asm - Cold Chain (Vaccine Fridge) Monitor & Data Logger
-; MCU     : PIC16F877A @ 4 MHz (XT crystal)
+; MCU     : PIC16F877 @ 16 MHz (HS crystal)
 ; Tool    : MPLAB X + XC8 PIC-AS (pure assembly)
 ; Owner   : Bil-1 (interrupts, Timer1, UART, packet handling, integration)
 ;
@@ -16,11 +16,11 @@
 #include "config.inc"
 
 ; ---- Configuration bits ----------------------------------------------------
-        CONFIG FOSC = XT        ; 4 MHz crystal
+        CONFIG FOSC = HS        ; 16 MHz crystal
         CONFIG WDTE = OFF       ; watchdog off
         CONFIG PWRTE = ON       ; power-up timer on
         CONFIG BOREN = ON       ; brown-out reset on
-        CONFIG LVP = ON        ; RB3 is normal I/O (needed for HV programming)
+        CONFIG LVP = ON         ; low-voltage ICSP uses RB3/PGM
         CONFIG CPD = OFF
         CONFIG WRT = OFF
         CONFIG CP = OFF
@@ -66,7 +66,7 @@ isr_tmp:        DS 1            ; scratch for ISR only
 ;   ADC module (EE)      -> adc_value  -> telemetry ($T)
 ;   GPIO module (EE)     -> door_open  -> telemetry, alarm logic
 ;   alarm logic          -> alarm_on   -> telemetry (A:), buzzer
-;   alarm logic          -> alarm_cond -> red/green LED
+;   alarm logic          -> alarm_cond -> telemetry (C:), red/green LED
 ;   protocol ($F)        -> fan_pct    -> io.asm (PWM), telemetry
 ;   protocol ($F/$M/$E)  -> cmd_flags  -> PWM / alarm / EEPROM modules
 ; =============================================================================

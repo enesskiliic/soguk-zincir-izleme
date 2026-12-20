@@ -17,7 +17,7 @@ class MockPIC:
         # Simülasyon iç durumu
         self.adc = 73     # ~5°C civarı başlangıç
         self.door = 0
-        self.alarm = 0
+        self.alarm_condition = False
         self.fan = 40
         self.muted = False
 
@@ -35,10 +35,8 @@ class MockPIC:
         if cmd.startswith("$F") and cmd.endswith("#"):
             # Fan hızını güncelle
             self.fan = int(cmd[2:-1])
-        elif cmd == "$M#":
-            # Alarmı sustur
+        elif cmd == "$M#" and self.alarm_condition:
             self.muted = True
-            self.alarm = 0
         elif cmd == "$E#":
             # Sahte EEPROM geçmişi gönder
             threading.Thread(target=self._send_mock_eeprom, daemon=True).start()
@@ -72,13 +70,11 @@ class MockPIC:
             # 2-8 °C dışı (ADC 64-79 arası normal) veya kapı açıksa alarm
             temp = protocol.adc_to_celsius(self.adc)
             out_of_range = not (protocol.TEMP_MIN <= temp <= protocol.TEMP_MAX)
-            if (out_of_range or self.door == 1) and not self.muted:
-                self.alarm = 1
-            else:
-                self.alarm = 0
-                if 66 <= self.adc <= 78 and self.door == 0:
-                    self.muted = False
+            self.alarm_condition = out_of_range or self.door == 1
+            if not self.alarm_condition:
+                self.muted = False
 
-            packet = f"$T:{self.adc:03d},D:{self.door},A:{self.alarm},F:{self.fan:03d}#\n"
+            alarm = int(self.alarm_condition and not self.muted)
+            packet = f"$T:{self.adc:03d},D:{self.door},A:{alarm},F:{self.fan:03d},C:{int(self.alarm_condition)}#\n"
             self.on_line_received(packet)
             time.sleep(1.0)
